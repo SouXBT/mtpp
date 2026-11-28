@@ -23,6 +23,7 @@ import {
   DUE_STATE,
   allocate,
   collectionSettings,
+  dpNeeded,
   graceOf,
   planError,
   receivableSlices,
@@ -975,12 +976,24 @@ export class BillingService {
       }
       if (b.purchaseId && b.kind === 'dp') {
         // uang muka kepada principal atas PO: Debit Uang Muka Pembelian, Kredit Kas/Bank
+        // PO dropship: SO dikunci lebih dulu (urutan SO lalu PO) supaya pemeriksaan uang muka pelanggan di bawah
+        // tidak bersaing dengan pembatalan uang muka pelanggan yang bersamaan
+        const pre = await tx.purchaseOrders.findFirst({ where: { id: b.purchaseId } });
+        if (pre?.isDropship && pre.saleId) await lockRow(tx, 'sales_orders', pre.saleId);
         await lockRow(tx, 'purchase_orders', b.purchaseId);
         const po = must(await tx.purchaseOrders.findFirst({ where: { id: b.purchaseId } }), 'Pesanan');
         if (!['draft', 'sent', 'purchase'].includes(po.state))
           fail('Uang muka dibayar untuk PO yang belum selesai atau batal');
         if (po.dateOrder && date < String(po.dateOrder))
           fail(`Tanggal pembayaran tidak boleh sebelum tanggal PO (${po.dateOrder})`);
+        // PO dropship: MTPP tidak menalangi; uang muka ke principal setelah uang muka pelanggan minimal masuk
+        if (po.isDropship && po.saleId && ['draft', 'sent'].includes(po.state)) {
+          const short = await this.dropshipCustomerShort(tx, po.saleId);
+          if (short)
+            fail(
+              `PO dropship: uang muka ke principal dibayar setelah uang muka pelanggan minimal ${short.pct}% untuk ${short.name} masuk (dibayar ${rupiah(short.paid)} dari minimal ${rupiah(short.need)})`,
+            );
+        }
         const adv = await purchaseAdvances(tx, po.id);
         const left = round2(Number(po.amountTotal) - adv.paid);
         if (amount > left + 0.009) fail(`Jumlah melebihi sisa nilai PO (${rupiah(left)})`);
@@ -1174,6 +1187,7 @@ export class BillingService {
       const cur = await tx.payments.findFirst({ where: { id } });
       if (cur?.state === 'cancel') fail('Pembayaran sudah dibatalkan');
       if (Number(cur?.amountApplied) > 0) fail('Uang muka sudah terpakai atau hangus; batalkan invoice itu dulu');
+      if (p.mtppSaleOrderId) await this.assertDropshipAdvance(tx, p.mtppSaleOrderId, Number(p.amount));
       const rv = await this.journal.reverse(tx, p.moveId, u.id);
       await tx.payments.updateMany({ where: { id: id }, data: { state: 'cancel' } });
       const msg = `Pembayaran ${p.name} sebesar ${rupiah(p.amount)} dibatalkan dengan jurnal pembalik ${rv.name}`;
@@ -1204,6 +1218,41 @@ export class BillingService {
       }
     });
     return { ok: true };
+  }
+
+  // kekurangan uang muka pelanggan minimal pada SO (null bila sudah terpenuhi)
+  private async dropshipCustomerShort(tx: any, saleId: number) {
+    const so = await tx.salesOrders.findFirst({ where: { id: saleId } });
+    if (!so) return null;
+    const pct = Number((await collectionSettings(tx)).dpPercent) || 0;
+    const need = dpNeeded(Number(so.amountTotal), pct);
+    const paid = (await salePayments(tx, saleId)).amount;
+    return paid >= need - 0.5 ? null : { name: so.name, pct, need, paid };
+  }
+
+  // PO dropship yang sudah dikonfirmasi ke principal, atau yang uang mukanya sudah dibayar MTPP kepada principal, berdiri
+  // atas dasar uang muka pelanggan minimal; uang muka itu tidak dapat dibatalkan bila sisanya turun di bawah minimal
+  // (catat pembayaran pengganti dulu, lalu batalkan yang salah)
+  private async assertDropshipAdvance(tx: any, saleId: number, amount: number) {
+    const pos = await tx.purchaseOrders.findMany({ where: { saleId, isDropship: true, state: { not: 'cancel' } } });
+    let po: any = null;
+    for (const x of pos)
+      if (['purchase', 'done'].includes(x.state) || (await purchaseAdvances(tx, x.id)).paid > 0.005) {
+        po = x;
+        break;
+      }
+    if (!po) return;
+    const so = await tx.salesOrders.findFirst({ where: { id: saleId } });
+    const pct = Number((await collectionSettings(tx)).dpPercent) || 0;
+    const need = dpNeeded(Number(so.amountTotal), pct);
+    const after = round2((await salePayments(tx, saleId)).amount - amount);
+    const why = ['purchase', 'done'].includes(po.state)
+      ? 'sudah dikonfirmasi ke principal'
+      : 'uang mukanya sudah dibayar ke principal';
+    if (after < need - 0.5)
+      fail(
+        `PO dropship ${po.name} ${why} atas dasar uang muka pelanggan minimal ${pct}% (${rupiah(need)}). Pembatalan ini menyisakan ${rupiah(Math.max(after, 0))}; catat pembayaran penggantinya dulu.`,
+      );
   }
 
   private async revertGraduation(tx: any, saleId: number, uid: number) {

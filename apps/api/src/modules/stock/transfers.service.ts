@@ -145,7 +145,8 @@ export class TransfersService {
   }
 
   // Surat jalan ditolak untuk pelanggan baru yang belum lunas, dan untuk pelanggan dengan tagihan lewat masa tenggang
-  // kecuali Pimpinan memberi izin kirim pada SO ini. Dropship yang sudah dikirim principal hanya terkena aturan pelanggan baru.
+  // kecuali Pimpinan memberi izin kirim pada SO ini. Dropship tidak terkena aturan tagihan lewat tenggang; syarat bayar
+  // pelanggannya sudah ditagih sebelum PO dropship dikirim ke principal, dan diperiksa lagi di sini.
   async paymentBlock(saleId: number, dropship = false) {
     const o = await this.db.salesOrders.findFirst({ where: { id: saleId }, include: { partner: true } });
     if (!o) return null;

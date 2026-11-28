@@ -197,7 +197,19 @@ await expectFail(
   400,
   'uang muka melebihi nilai PO ditolak',
 );
+// PO dropship menunggu uang muka pelanggan minimal 30% sebelum dikirim ke principal
+const heldPo = [];
 for (const po of allPo) {
+  const d = await call(F, 'GET', `/purchase-orders/${po.id}`);
+  if (d.customerPayBlock) {
+    await expectFail(
+      call(F, 'POST', `/purchase-orders/${po.id}/send`, {}),
+      400,
+      `PO dropship ${d.name} ditahan sampai pelanggan membayar`,
+    );
+    heldPo.push(po);
+    continue;
+  }
   await call(F, 'POST', `/purchase-orders/${po.id}/send`, {});
   await payDp(F, po.id);
   await call(F, 'POST', `/purchase-orders/${po.id}/confirm`);
@@ -256,6 +268,12 @@ await call(F, 'POST', '/payments', {
   memo: 'Transfer uang muka',
 });
 await expectFail(call(O, 'POST', `/transfers/from-sale/${q1.id}`), 400, 'surat jalan saat baru dibayar 30%');
+for (const po of heldPo) {
+  await call(F, 'POST', `/purchase-orders/${po.id}/send`, {});
+  await payDp(F, po.id);
+  await call(F, 'POST', `/purchase-orders/${po.id}/confirm`);
+}
+if (heldPo.length) ok(true, `${heldPo.length} PO dropship dikirim ke principal setelah uang muka pelanggan`);
 await call(F, 'POST', '/payments', {
   saleId: q1.id,
   amount: so1.amountTotal - Math.round(so1.amountTotal * 0.3),

@@ -6,7 +6,8 @@ import { NumberingService } from '../../shared/numbering.service';
 import { SettingsService } from '../../shared/settings.service';
 import { ChatterService } from '../../shared/chatter.service';
 import { PdfService } from '../../shared/pdf.service';
-import { purchaseAdvances, refreshPurchase } from '../../shared/status';
+import { purchaseAdvances, refreshPurchase, salePayments } from '../../shared/status';
+import { collectionSettings, dpNeeded } from '../../shared/collection';
 import { lockKey, lockRow } from '../../shared/lock';
 import {
   addDays,
@@ -123,6 +124,7 @@ export class PurchasingService {
     return {
       ...o,
       dp: await this.dpInfo(o),
+      customerPayBlock: ['draft', 'sent'].includes(o.state) ? await this.customerPayBlock(o) : null,
       stateLabel: PO_STATE[o.state],
       destAddress: dest,
       lines: lines.map((r) => ({ ...r.l, code: r.code, uom: r.uom })),
@@ -367,10 +369,26 @@ export class PurchasingService {
     };
   }
 
+  // PO dropship: principal mengirim langsung ke pelanggan, jadi uang muka pelanggan minimal (Pengaturan > Penagihan,
+  // bawaan 30%) ditagih sebelum PO dikirim atau dikonfirmasi ke principal, untuk pelanggan lama maupun baru.
+  // Pelanggan baru tetap harus lunas sebelum surat jalan dropship dikonfirmasi diterima (TransfersService.paymentBlock).
+  async customerPayBlock(o: { isDropship?: boolean | null; saleId?: number | null }, tx: any = this.db) {
+    if (!o.isDropship || !o.saleId) return null;
+    const so = await tx.salesOrders.findFirst({ where: { id: o.saleId } });
+    if (!so) return null;
+    const pct = Number((await collectionSettings(tx)).dpPercent) || 0;
+    const need = dpNeeded(Number(so.amountTotal), pct);
+    const paid = (await salePayments(tx, so.id)).amount;
+    if (paid >= need - 0.5) return null;
+    return `Barang dropship dikirim principal langsung ke pelanggan. Tagih uang muka pelanggan minimal ${pct}% untuk ${so.name} dulu: dibayar ${rupiah(paid)} dari minimal ${rupiah(need)}.`;
+  }
+
   // waive: pengecualian tanpa uang muka, hanya Pimpinan, alasan wajib
   async confirm(u: AuthUser, id: number, b: { waive?: boolean; note?: string } = {}) {
     const o = must(await this.db.purchaseOrders.findFirst({ where: { id: id } }), 'Pesanan');
     if (!['draft', 'sent'].includes(o.state)) fail('Pesanan sudah dikonfirmasi atau batal');
+    const cust = await this.customerPayBlock(o);
+    if (cust) fail(cust);
     const dp = await this.dpInfo(o);
     const short = dp.percent > 0 && dp.due > 0.5;
     const note = String(b.note || '').trim();
@@ -384,10 +402,15 @@ export class PurchasingService {
     } else checkPerm(u, 'pengadaan', 'write');
     const lines = await this.db.purchaseOrderLines.findMany({ where: { orderId: id } });
     await this.db.$transaction(async (tx) => {
-      // dikunci dan diperiksa ulang: konfirmasi bersamaan tidak membuat dua penerimaan barang
+      // dikunci dan diperiksa ulang: konfirmasi bersamaan tidak membuat dua penerimaan barang.
+      // PO dropship: SO dikunci lebih dulu (urutan SO lalu PO) supaya pembatalan uang muka pelanggan yang bersamaan
+      // menunggu dan melihat PO yang sudah dikonfirmasi
+      if (o.isDropship && o.saleId) await lockRow(tx, 'sales_orders', o.saleId);
       await lockRow(tx, 'purchase_orders', id);
       const cur = must(await tx.purchaseOrders.findFirst({ where: { id: id } }), 'Pesanan');
       if (!['draft', 'sent'].includes(cur.state)) fail('Pesanan sudah dikonfirmasi atau batal');
+      const cust2 = await this.customerPayBlock(cur, tx);
+      if (cust2) fail(cust2);
       await tx.purchaseOrders.updateMany({
         where: { id: id },
         data: { state: 'purchase', writeUid: u.id, ...(short ? { mtppDpWaiveNote: note } : {}) },
@@ -579,6 +602,10 @@ export class PurchasingService {
     );
     const to = b.to || o.partner.email;
     if (!to) fail('Email principal belum diisi');
+    if (o.state === 'draft') {
+      const cust = await this.customerPayBlock(o);
+      if (cust) fail(cust);
+    }
     const f = await this.pdfBuffer(u, id);
     const r = await this.email.send(
       {

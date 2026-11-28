@@ -1401,6 +1401,87 @@ await test('uang muka minimal pelanggan lama sebelum surat jalan', async () => {
     );
     const [t] = await call(O, 'POST', `/transfers/from-sale/${q.id}`);
     check(!!t, 'surat jalan dibuat setelah uang muka');
+
+    // dropship: principal mengirim langsung ke pelanggan, jadi uang muka pelanggan ditagih sebelum PO ke principal
+    const gns = code('GNS-150KVA');
+    const qd = await quote(regular, [{ productId: gns.id, productUomQty: 1 }]);
+    await call(S, 'POST', `/sales-orders/${qd.id}/confirm`, { clientOrderRef: 'PO-DROP' });
+    const [pd] = await call(F, 'POST', `/purchase-orders/from-sale/${qd.id}`);
+    check(pd.isDropship, 'PO dropship dibuat dari SO');
+    await rejected(
+      call(F, 'POST', `/purchase-orders/${pd.id}/send`, {}),
+      400,
+      /uang muka pelanggan minimal 30%/,
+      'PO dropship tidak dapat dikirim sebelum uang muka pelanggan',
+    );
+    await rejected(
+      call(F, 'POST', `/purchase-orders/${pd.id}/confirm`),
+      400,
+      /uang muka pelanggan minimal 30%/,
+      'PO dropship tidak dapat dikonfirmasi sebelum uang muka pelanggan',
+    );
+    check(!!(await call(F, 'GET', `/purchase-orders/${pd.id}`)).customerPayBlock, 'halaman PO menampilkan alasannya');
+    await rejected(
+      call(F, 'POST', '/payments', { purchaseId: pd.id, amount: 1000, kind: 'dp', method: 'BNK' }),
+      400,
+      /uang muka ke principal dibayar setelah uang muka pelanggan/,
+      'uang muka ke principal sebelum uang muka pelanggan ditolak (MTPP tidak menalangi)',
+    );
+    const sd = await call(S, 'GET', `/sales-orders/${qd.id}`);
+    const dpd = await call(F, 'POST', '/payments', {
+      saleId: qd.id,
+      amount: Math.ceil(sd.payment.dpNeeded),
+      kind: 'dp',
+      method: 'BNK',
+    });
+    await call(F, 'POST', `/purchase-orders/${pd.id}/send`, {});
+    const pd2 = await call(F, 'GET', `/purchase-orders/${pd.id}`);
+    check(pd2.state === 'sent' && !pd2.customerPayBlock, 'setelah uang muka pelanggan: PO dropship terkirim');
+    await payDp(F, pd.id);
+    await call(F, 'POST', `/purchase-orders/${pd.id}/confirm`);
+    await rejected(
+      call(F, 'POST', `/payments/${dpd.id}/cancel`, {}),
+      400,
+      /PO dropship .* sudah dikonfirmasi/,
+      'uang muka pelanggan di balik PO dropship terkonfirmasi tidak dapat dibatalkan',
+    );
+
+    // pelanggan baru: DP 30% cukup untuk PO dropship, surat jalan dropship baru dikonfirmasi setelah lunas
+    const cn = await newCustomer();
+    const qn = await quote(cn, [{ productId: gns.id, productUomQty: 1 }]);
+    const sn = await call(S, 'POST', `/sales-orders/${qn.id}/confirm`, { clientOrderRef: 'PO-DROP-B' });
+    const [pn] = await call(F, 'POST', `/purchase-orders/from-sale/${qn.id}`);
+    await rejected(
+      call(F, 'POST', `/purchase-orders/${pn.id}/send`, {}),
+      400,
+      /uang muka pelanggan minimal 30%/,
+      'pelanggan baru belum DP: PO dropship ditahan',
+    );
+    const dpn = Math.ceil(sn.amountTotal * 0.3);
+    const settle = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
+    await call(F, 'POST', '/payments', { saleId: qn.id, amount: dpn, kind: 'dp', method: 'BNK', settleDate: settle });
+    await call(F, 'POST', `/purchase-orders/${pn.id}/send`, {});
+    await payDp(F, pn.id);
+    await call(F, 'POST', `/purchase-orders/${pn.id}/confirm`);
+    const [dt] = (await call(O, 'GET', `/transfers?kind=outgoing&saleId=${qn.id}`)).filter((t) => t.state !== 'done');
+    check(!!dt, 'pelanggan baru DP 30%: PO dropship dikonfirmasi, surat jalan dropship dibuat');
+    await rejected(
+      call(O, 'POST', `/transfers/${dt.id}/validate`, {}),
+      400,
+      /Pelanggan baru/,
+      'surat jalan dropship pelanggan baru belum lunas: ditolak',
+    );
+    await call(F, 'POST', '/payments', {
+      saleId: qn.id,
+      amount: Math.round((sn.amountTotal - dpn) * 100) / 100,
+      kind: 'lunas',
+      method: 'BNK',
+    });
+    await call(O, 'POST', `/transfers/${dt.id}/validate`, {});
+    check(
+      (await call(O, 'GET', `/transfers/${dt.id}`)).state === 'done',
+      'setelah lunas: surat jalan dropship dikonfirmasi diterima pelanggan',
+    );
   } finally {
     await call(A, 'PUT', '/settings/collection', { ...cur, dpPercent: 0 });
   }

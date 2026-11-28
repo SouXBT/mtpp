@@ -356,6 +356,27 @@ async function replenish(d, arriveDays = [3, 10]) {
 
 // kirim, uang muka 30%, konfirmasi, penerimaan, tagihan, dan pembayaran satu PO
 async function processPO(d, po, soId, label, arriveDays = [3, 12]) {
+  // PO dropship: principal mengirim langsung ke pelanggan, jadi uang muka pelanggan minimal ditagih dulu
+  // (pelanggan lama: dibayar saat itu; pelanggan baru: PO menunggu DP sesuai jadwal proformanya)
+  if (po.isDropship && soId) {
+    const so = await call(F, 'GET', `/sales-orders/${soId}`, undefined, d);
+    if (so.state !== 'sale') return;
+    if (so.payment?.dpMet === false) {
+      if (so.partner?.mtppIsNewCustomer) {
+        at(workday(addDays(d, 1)), label, (d2) => processPO(d2, po, soId, label, arriveDays));
+        return;
+      }
+      const short = Math.ceil((so.payment.dpNeeded - so.payment.amount) * 100) / 100;
+      await call(
+        F,
+        'POST',
+        '/payments',
+        { saleId: soId, amount: short, kind: 'dp', method: 'BNK', memo: `Uang muka ${so.payment.dpPercent}%` },
+        d,
+      );
+      count('uang muka pelanggan lama');
+    }
+  }
   {
     await call(F, 'POST', `/purchase-orders/${po.id}/send`, {}, d);
     await payDp(F, po.id, d);
@@ -375,15 +396,18 @@ async function processPO(d, po, soId, label, arriveDays = [3, 12]) {
       const ds = (await call(O, 'GET', `/transfers?kind=outgoing&purchaseId=${po.id}`, undefined, d2)).filter(
         (t) => !['done', 'cancel'].includes(t.state),
       );
-      for (const t of ds) {
+      const confirmDrop = async (d3, t) => {
         try {
-          await call(O, 'POST', `/transfers/${t.id}/validate`, {}, d2);
+          await call(O, 'POST', `/transfers/${t.id}/validate`, {}, d3);
           count('dropship diterima pelanggan');
-          if (soId) at(workday(addDays(d2, int(0, 2))), 'invoice', (d3) => invoice(d3, soId));
+          if (soId) at(workday(addDays(d3, int(0, 2))), 'invoice', (d4) => invoice(d4, soId));
         } catch (e) {
-          warn.push(`${d2} dropship ${t.name}: ${e.msg}`);
+          // pelanggan baru: surat jalan dropship dikonfirmasi setelah pelunasan masuk
+          if (/Pelanggan baru/.test(e.msg)) at(workday(addDays(d3, 1)), 'dropship', (d4) => confirmDrop(d4, t));
+          else warn.push(`${d3} dropship ${t.name}: ${e.msg}`);
         }
-      }
+      };
+      for (const t of ds) await confirmDrop(d2, t);
       // tagihan principal beberapa hari kemudian, dibayar sekitar jatuh tempo
       at(workday(addDays(d2, int(2, 6))), 'tagihan principal', async (d3) => {
         try {
