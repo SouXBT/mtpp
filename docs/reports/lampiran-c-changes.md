@@ -128,3 +128,29 @@ Proforma invoice memiliki batas bayar: tanggal proforma ditambah masa tenggang, 
 ## Tanpa migrasi: tanggal kunci periode akuntansi
 
 Disimpan di `settings` (kunci `lock_date`, nilai `date`), tanpa tabel atau kolom baru. Jurnal bertanggal sampai tanggal kunci tidak dapat dibuat, diposting, dihapus, atau dibalik.
+
+## Migrasi `20261130100000_bukti_terima_surat_jalan`
+
+Surat jalan keluar sekarang punya dua langkah: **Kirim** (barang keluar gudang, stok berkurang, `state = 'done'`) lalu **Konfirmasi Diterima** (nama penerima, tanggal, bukti terima). Dropship langsung dikonfirmasi diterima dengan nomor surat jalan principal. Kolom `state` tetap memakai nilai lamanya. Status terima disimpan di kolom tersendiri, supaya stok, penagihan, dan laporan yang membaca `state` tidak berubah.
+
+**Kolom baru**
+
+| Tabel | Kolom | Tipe | Arti |
+| --- | --- | --- | --- |
+| `stock_transfers` | `mtpp_driver` | varchar(80), boleh kosong | Nama sopir (tercetak di surat jalan) |
+| `stock_transfers` | `mtpp_vehicle` | varchar(40), boleh kosong | Kendaraan / No. polisi (tercetak di surat jalan) |
+| `stock_transfers` | `mtpp_receipt_state` | varchar(20), boleh kosong | Status terima surat jalan keluar: `shipped` (dalam pengiriman), `pending_proof` (diterima, bukti menyusul), `received` (diterima dengan bukti) |
+| `stock_transfers` | `mtpp_received_by` | varchar(80), boleh kosong | Nama penerima di lokasi pelanggan |
+| `stock_transfers` | `mtpp_received_date` | date, boleh kosong | Tanggal barang diterima pelanggan |
+| `stock_transfers` | `mtpp_proof_mode` | varchar(20), boleh kosong | Cara bukti terima: `upload`, `wa`, `telepon`, `foto` |
+| `stock_transfers` | `mtpp_proof_note` | text, boleh kosong | Catatan konfirmasi bila bukti menyusul, dan barang yang ditolak/rusak |
+| `stock_transfers` | `mtpp_supplier_ref` | varchar(60), boleh kosong | Nomor surat jalan principal (dropship) |
+
+**Tanpa relasi baru.**
+- Berkas bukti terima disimpan di tabel `attachments` yang sudah ada (`res_model = 'stock_transfers'`).
+- Barang yang ditolak pelanggan dicatat sebagai baris `stock_moves` dari lokasi pelanggan ke lokasi gudang asal, tanpa `picking_id`.
+- Surat jalan keluar yang sudah selesai sebelum migrasi diberi `mtpp_receipt_state = 'received'`.
+
+**Pengaturan baru** di `settings` (kunci `collection`), tanpa tabel atau kolom:
+- `proofDays` (bawaan 7): batas hari bukti terima yang menyusul.
+- `invoiceNeedsProof` (bawaan `false`): tahan invoice sampai bukti terima lengkap.

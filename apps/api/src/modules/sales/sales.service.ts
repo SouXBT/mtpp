@@ -6,7 +6,7 @@ import { NumberingService } from '../../shared/numbering.service';
 import { SettingsService } from '../../shared/settings.service';
 import { ChatterService } from '../../shared/chatter.service';
 import { PdfService } from '../../shared/pdf.service';
-import { salePayments } from '../../shared/status';
+import { purchaseAdvances, salePayments } from '../../shared/status';
 import {
   customerPoRequired,
   dpNeeded,
@@ -304,22 +304,30 @@ export class SalesService {
           name: true,
           state: true,
           scheduledDate: true,
+          purchaseId: true,
+          locationId: true,
+          mtppReceiptState: true,
+          mtppSupplierRef: true,
           pickingType: { select: { code: true } },
+          location: { select: { usage: true } },
         },
         orderBy: { id: 'asc' },
       })
-    ).map(({ pickingType, ...t }) => ({
+    ).map(({ pickingType, location, ...t }) => ({
       ...t,
       code: pickingType.code,
+      dropship: pickingType.code === 'outgoing' && location.usage === 'supplier',
     }));
     const invoices = await this.db.journalEntries.findMany({
       select: { id: true, name: true, state: true, paymentState: true, amountTotal: true, moveType: true },
       where: { AND: [{ saleId: id }, { moveType: { in: ['out_invoice', 'out_refund'] } }] },
     });
-    const pos = await this.db.purchaseOrders.findMany({
-      select: { id: true, name: true, state: true },
+    const pos: any[] = await this.db.purchaseOrders.findMany({
+      select: { id: true, name: true, state: true, isDropship: true },
       where: { saleId: id },
     });
+    // PO dropship: uang muka ke principal sudah dibayar (kartu Alur dropship di detail SO)
+    for (const p of pos) if (p.isDropship) p.dpPaid = (await purchaseAdvances(this.db, p.id)).paid > 0.005;
     const pay = await this.paid(id, o.amountTotal);
     const ls = lines.map((r) => ({
       ...r.l,

@@ -1,4 +1,4 @@
-import { UpdateTransferDto, ValidateTransferDto } from './transfers.dto';
+import { ReceiveTransferDto, UpdateTransferDto, ValidateTransferDto } from './transfers.dto';
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { AuthUser, CurrentUser, Perm } from '../../shared/auth';
@@ -35,6 +35,14 @@ export class TransfersController {
     @Body() b: ValidateTransferDto,
   ) {
     return this.tr.validate(u, id, b);
+  }
+  // Konfirmasi Diterima: nama penerima, tanggal, bukti terima (atau bukti menyusul), qty ditolak
+  @Post(':id/receive') @Perm('gudang', 'write') receive(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() b: ReceiveTransferDto,
+  ) {
+    return this.tr.receive(u, id, b);
   }
   @Post(':id/cancel') @Perm('gudang', 'delete') cancel(
     @CurrentUser() u: AuthUser,

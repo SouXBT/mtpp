@@ -290,6 +290,27 @@ for (const d of dos) {
   await call(O, 'POST', `/transfers/${d.id}/ready`);
   await call(O, 'POST', `/transfers/${d.id}/validate`, {});
 }
+// ---------- konfirmasi diterima pelanggan (bukti terima) ----------
+const uploadProof = (id) => {
+  const fd = new FormData();
+  fd.append('file', new Blob(['%PDF-1.4 bukti terima'], { type: 'application/pdf' }), 'bukti-terima.pdf');
+  return call(O, 'POST', `/records/stock_transfers/${id}/attachments`, fd);
+};
+const sj1 = await call(O, 'GET', `/transfers/${dos[0].id}`);
+ok(sj1.mtppReceiptState === 'shipped' && sj1.stateLabel === 'Dalam Pengiriman', 'setelah Kirim: Dalam Pengiriman');
+await expectFail(
+  call(O, 'POST', `/transfers/${dos[0].id}/receive`, { receivedBy: 'Budi', proofMode: 'upload' }),
+  400,
+  'konfirmasi diterima tanpa bukti terima ditolak',
+);
+for (const d of dos) {
+  await uploadProof(d.id);
+  await call(O, 'POST', `/transfers/${d.id}/receive`, { receivedBy: 'Budi (gudang pelanggan)', proofMode: 'upload' });
+}
+ok(
+  (await call(O, 'GET', `/transfers/${dos[0].id}`)).mtppReceiptState === 'received',
+  'surat jalan dikonfirmasi diterima dengan bukti terima',
+);
 const so1b = await call(S, 'GET', `/sales-orders/${q1.id}`);
 ok(
   so1b.lines.some((l) => l.qtyDelivered > 0 && l.qtyDelivered < l.productUomQty),
@@ -302,10 +323,23 @@ const ds = (await call(O, 'GET', '/transfers?kind=outgoing')).filter((t) => t.st
 for (const t of ds) {
   const d = await call(O, 'GET', `/transfers/${t.id}`);
   if (d.dropship) {
-    await call(O, 'POST', `/transfers/${t.id}/validate`, {
+    await expectFail(
+      call(O, 'POST', `/transfers/${t.id}/receive`, { receivedBy: 'Sari', proofMode: 'upload' }),
+      400,
+      'dropship tanpa No. SJ principal ditolak',
+    );
+    await uploadProof(t.id);
+    await call(O, 'POST', `/transfers/${t.id}/receive`, {
+      receivedBy: 'Sari (proyek pelanggan)',
+      supplierRef: `SJP-${t.id}`,
+      proofMode: 'upload',
       moves: d.moves.map((m) => ({ id: m.id, quantity: m.productUomQty })),
     });
-    ok(true, `dropship ${d.name} diterima pelanggan`);
+    const dd = await call(O, 'GET', `/transfers/${t.id}`);
+    ok(
+      dd.state === 'done' && dd.mtppSupplierRef === `SJP-${t.id}`,
+      `dropship ${d.name} diterima, No. SJ principal tercatat`,
+    );
   }
 }
 
@@ -324,10 +358,24 @@ await call(F, 'POST', `/invoices/${inv1.id}/send`, {});
 const dos2 = await call(O, 'POST', `/transfers/from-sale/${q2.id}`);
 for (const d of dos2) {
   await call(O, 'POST', `/transfers/${d.id}/validate`, {});
+  // bukti belum ada: konfirmasi lewat WhatsApp, bukti menyusul
+  await call(O, 'POST', `/transfers/${d.id}/receive`, {
+    receivedBy: 'Andi',
+    proofMode: 'wa',
+    proofNote: 'Pelanggan mengonfirmasi lewat WhatsApp',
+  });
 }
+ok(
+  (await call(O, 'GET', `/transfers/${dos2[0].id}`)).mtppReceiptState === 'pending_proof',
+  'bukti menyusul: Diterima – bukti menyusul',
+);
 const inv2 = await call(F, 'POST', `/invoices/from-sale/${q2.id}`, {});
 const inv2p = await call(F, 'POST', `/invoices/${inv2.id}/post`);
 ok(inv2p.invoiceDateDue > inv2p.invoiceDate, `jatuh tempo ${inv2p.invoiceDateDue} = tanggal invoice + 30 hari`);
+ok(
+  (await call(F, 'GET', `/invoices/${inv2.id}`)).proofMissing?.length === dos2.length,
+  'invoice menandai surat jalan yang bukti terimanya belum ada',
+);
 const pay = await call(F, 'POST', '/payments', {
   invoiceId: inv2.id,
   amount: Math.round(inv2p.amountTotal / 2),

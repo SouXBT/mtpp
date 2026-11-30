@@ -3,7 +3,7 @@ import { Inject } from '@nestjs/common';
 import { DB, Db } from '../../db/db.module';
 import { AuthUser } from '../../shared/auth';
 import { addDays, daysBetween, round2, rupiah, today } from '../../shared/util';
-import { receivableSlices } from '../../shared/collection';
+import { collectionSettings, receivableSlices } from '../../shared/collection';
 import { StockService } from '../stock/stock.service';
 import { SalesService } from '../sales/sales.service';
 import { Prisma } from '@prisma/client';
@@ -242,6 +242,23 @@ export class DashboardService {
           tone: dl.late ? 'danger' : undefined,
           link: '/stok/surat-jalan?late=true',
         });
+        // surat jalan yang sudah keluar gudang: menunggu konfirmasi diterima atau bukti terima yang menyusul
+        const pd = Number((await collectionSettings(this.db)).proofDays) || 7;
+        const rp = await this.one(sql`select
+            count(*) filter (where mtpp_receipt_state = 'shipped')::int as transit,
+            count(*) filter (where mtpp_receipt_state = 'pending_proof')::int as pending,
+            count(*) filter (where mtpp_receipt_state = 'pending_proof' and mtpp_received_date + ${pd}::int < ${t}::date)::int as late
+          from stock_transfers where state = 'done'`);
+        k('in_transit', 'Dalam pengiriman', rp.transit, {
+          hint: 'menunggu konfirmasi diterima pelanggan',
+          tone: rp.transit ? 'warning' : undefined,
+          link: '/stok/surat-jalan?tab=shipped',
+        });
+        k('proof', 'Bukti terima belum lengkap', rp.pending, {
+          hint: rp.late ? `${rp.late} lewat batas ${pd} hari` : `batas ${pd} hari setelah diterima`,
+          tone: rp.late ? 'danger' : rp.pending ? 'warning' : undefined,
+          link: '/stok/surat-jalan?tab=proof',
+        });
         k('low', 'Stok rendah', lowRows.length, {
           tone: lowRows.length ? 'warning' : undefined,
           link: '/stok?low=true',
@@ -309,7 +326,11 @@ export class DashboardService {
         const bank = await this.one(
           sql`select count(*)::int as n from bank_statement_lines where is_reconciled = false`,
         );
-        k('toinvoice', 'Sales order siap ditagih', ti.n, { link: '/penagihan/siap' });
+        k('toinvoice', 'Sales order siap ditagih', ti.n, {
+          hint: 'barang sudah dikirim, invoice belum dibuat',
+          tone: ti.n ? 'warning' : undefined,
+          link: '/penagihan/siap',
+        });
         // pekerjaan Finance yang menunggu: jadwal cicilan belum disetujui
         const fw = await this.one(sql`select
           (select count(distinct invoice_id) from invoice_installments where state = 'draft')::int as inst`);

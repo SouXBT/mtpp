@@ -6,8 +6,18 @@ export class UpdateTransferDto {
   @IsId() partnerId?: number;
   @IsId() warehouseId?: number;
   @IsRows() moves?: any[];
+  @IsText() driver?: string;
+  @IsText() vehicle?: string;
 }
 
-export class ValidateTransferDto {
+// bukti terima: dipakai Konfirmasi Diterima (surat jalan gudang) dan validasi dropship
+export class ReceiveTransferDto {
   @IsRows() moves?: any[];
+  @IsText() receivedBy?: string;
+  @IsDateLike() receivedDate?: string;
+  @IsText() proofMode?: string;
+  @IsText() proofNote?: string;
+  @IsText() supplierRef?: string;
 }
+
+export class ValidateTransferDto extends ReceiveTransferDto {}

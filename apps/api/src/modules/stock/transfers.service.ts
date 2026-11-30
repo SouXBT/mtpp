@@ -6,7 +6,7 @@ import { NumberingService } from '../../shared/numbering.service';
 import { ChatterService } from '../../shared/chatter.service';
 import { PdfService } from '../../shared/pdf.service';
 import { graduateCustomer, refreshPurchase, refreshSale, salePayments } from '../../shared/status';
-import { fail, must, idr, num, round2, tglIndo, today } from '../../shared/util';
+import { fail, must, idr, num, round2, tglIndo, today, wibDay } from '../../shared/util';
 import { dpNeeded, collectionSettings, pastGrace } from '../../shared/collection';
 import { lockRow } from '../../shared/lock';
 import { StockService } from './stock.service';
@@ -22,6 +22,23 @@ export const TR_STATE: Record<string, string> = {
   cancel: 'Batal',
 };
 const MODEL = 'stock_transfers';
+// status terima surat jalan keluar setelah barang keluar gudang (state 'done'); dropship langsung diterima
+export const RECEIPT_STATE: Record<string, string> = {
+  shipped: 'Dalam Pengiriman',
+  pending_proof: 'Diterima – bukti menyusul',
+  received: 'Diterima',
+};
+export const PROOF_MODES: Record<string, string> = {
+  upload: 'Bukti terima diunggah',
+  wa: 'Konfirmasi WhatsApp',
+  telepon: 'Konfirmasi telepon',
+  foto: 'Foto barang di lokasi',
+};
+const addDaysStr = (d: string, n: number) => {
+  const x = new Date(d + 'T00:00:00Z');
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+};
 
 // Penerimaan barang (E.b, E.e), surat jalan dan pengiriman bertahap (E.d), dropship (E.f), jadwal pengiriman (E.h)
 @Injectable()
@@ -45,6 +62,7 @@ export class TransfersService {
     if (q.state) w.push({ state: { in: String(q.state).split(',') } });
     if (q.saleId) w.push({ saleId: +q.saleId });
     if (q.purchaseId) w.push({ purchaseId: +q.purchaseId });
+    if (q.receipt) w.push({ mtppReceiptState: { in: String(q.receipt).split(',') } });
     if (q.late === 'true')
       w.push({ AND: [{ scheduledDate: { lt: today() } }, { state: { notIn: ['done', 'cancel'] } }] });
     if (q.q)
@@ -73,15 +91,28 @@ export class TransfersService {
     }));
     const t = today();
     const locs = await this.db.locations.findMany({});
-    return rows.map((r) => ({
+    const proofDays = Number((await collectionSettings(this.db)).proofDays) || 7;
+    const out = rows.map((r) => ({
       ...r.t,
       kind: r.code,
       partner: r.partner,
       warehouse: r.wh,
-      stateLabel: TR_STATE[r.t.state],
+      stateLabel: this.label(r.t),
+      proofOverdue: this.proofOverdue(r.t, proofDays, t),
       dropship: locs.find((l) => l.id === r.t.locationId)?.usage === 'supplier' && r.code === 'outgoing',
       late: !!r.t.scheduledDate && r.t.scheduledDate < t && !['done', 'cancel'].includes(r.t.state),
     }));
+    return q.proofOverdue === 'true' ? out.filter((x) => x.proofOverdue) : out;
+  }
+
+  // label status: surat jalan yang sudah keluar gudang memakai status terimanya
+  private label(t: any) {
+    return t.state === 'done' && t.mtppReceiptState ? RECEIPT_STATE[t.mtppReceiptState] : TR_STATE[t.state];
+  }
+
+  // bukti terima menyusul yang melewati batas hari (Pengaturan > Penagihan)
+  private proofOverdue(t: any, days: number, now: string) {
+    return t.mtppReceiptState === 'pending_proof' && !!t.mtppReceivedDate && addDaysStr(t.mtppReceivedDate, days) < now;
   }
 
   async get(id: number) {
@@ -131,11 +162,18 @@ export class TransfersService {
     const parent = t.backorderId
       ? await this.db.stockTransfers.findFirst({ where: { id: t.backorderId }, select: { name: true } })
       : null;
+    const proofDays = Number((await collectionSettings(this.db)).proofDays) || 7;
     return {
       ...t,
       kind: t.pickingType.code,
       dropship,
-      stateLabel: TR_STATE[t.state],
+      stateLabel: this.label(t),
+      receiptLabel: t.mtppReceiptState ? RECEIPT_STATE[t.mtppReceiptState] : null,
+      proofModeLabel: t.mtppProofMode ? PROOF_MODES[t.mtppProofMode] : null,
+      proofDays,
+      proofDue:
+        t.mtppReceiptState === 'pending_proof' && t.mtppReceivedDate ? addDaysStr(t.mtppReceivedDate, proofDays) : null,
+      proofOverdue: this.proofOverdue(t, proofDays, today()),
       moves: ms,
       paymentBlock: payBlock,
       backorders,
@@ -355,8 +393,14 @@ export class TransfersService {
     await this.db.$transaction(async (tx) => {
       const head: any = {};
       for (const k of ['scheduledDate', 'note', 'partnerId']) if (b[k] !== undefined) head[k] = b[k] || null;
+      if (b.driver !== undefined) head.mtppDriver = String(b.driver || '').trim() || null;
+      if (b.vehicle !== undefined) head.mtppVehicle = String(b.vehicle || '').trim() || null;
       if (Object.keys(head).length) {
-        const ch = this.chatter.diff(t, head, [{ key: 'scheduledDate', label: 'Tanggal rencana' }]);
+        const ch = this.chatter.diff(t, head, [
+          { key: 'scheduledDate', label: 'Tanggal rencana' },
+          { key: 'mtppDriver', label: 'Sopir' },
+          { key: 'mtppVehicle', label: 'Kendaraan / No. polisi' },
+        ]);
         await tx.stockTransfers.updateMany({
           where: { id: id },
           data: { ...head, writeUid: u.id, writeDate: nowDate() },
@@ -431,6 +475,8 @@ export class TransfersService {
         if (!t.moves.some((m: any) => m.id === mid)) fail('Baris barang tidak ditemukan pada dokumen ini');
       t.moves = t.moves.map((m: any) => (edits.has(m.id) ? { ...m, quantity: edits.get(m.id) } : m));
       if (t.kind === 'outgoing' && t.paymentBlock) fail(t.paymentBlock);
+      // dropship: principal sudah mengirim; validasi = konfirmasi diterima pelanggan dengan No. SJ principal dan bukti
+      const receipt = t.kind === 'outgoing' && t.dropship ? await this.checkReceipt(tx, t, b, true) : null;
       if (!t.moves.some((m: any) => Number(m.quantity) > 0)) fail('Isi kuantitas yang diterima atau dikirim');
       for (const m of t.moves)
         if (Number(m.quantity) > Number(m.productUomQty))
@@ -467,14 +513,20 @@ export class TransfersService {
       }
       await tx.stockTransfers.updateMany({
         where: { id: id },
-        data: { state: 'done', dateDone: nowDate(), writeUid: u.id },
+        data: {
+          state: 'done',
+          dateDone: nowDate(),
+          writeUid: u.id,
+          // surat jalan gudang: barang keluar, menunggu Konfirmasi Diterima
+          ...(t.kind === 'outgoing' ? (receipt ? receipt.data : { mtppReceiptState: 'shipped' }) : {}),
+        },
       });
       let msg =
         t.kind === 'incoming'
           ? 'Penerimaan barang divalidasi, stok bertambah'
           : t.dropship
-            ? 'Dropship diterima pelanggan'
-            : 'Surat jalan divalidasi, stok berkurang';
+            ? `Dropship diterima pelanggan (${receipt!.text})`
+            : 'Barang keluar gudang, stok berkurang; status Dalam Pengiriman sampai dikonfirmasi diterima';
       if (rest.length) {
         // kuantitas yang kurang menjadi penerimaan susulan / surat jalan susulan
         if (t.kind === 'incoming') {
@@ -516,9 +568,161 @@ export class TransfersService {
           msg += `; sisa dibuat sebagai surat jalan susulan ${bo.name}`;
         }
       }
-      await this.chatter.log(MODEL, id, u.id, msg, [{ field: 'Status', old: TR_STATE[t.state], new: 'Selesai' }], tx);
+      const newLabel =
+        t.kind === 'outgoing' ? RECEIPT_STATE[receipt ? receipt.data.mtppReceiptState : 'shipped'] : 'Selesai';
+      await this.chatter.log(MODEL, id, u.id, msg, [{ field: 'Status', old: TR_STATE[t.state], new: newLabel }], tx);
+      if (t.kind === 'outgoing' && t.saleId)
+        await this.chatter.log('sales_orders', t.saleId, u.id, `${t.name}: ${msg}`, [], tx);
       if (t.purchaseId) await refreshPurchase(tx, t.purchaseId);
       if (t.saleId) {
+        await refreshSale(tx, t.saleId);
+        await graduateCustomer(tx, t.saleId, this.chatter, u.id);
+      }
+    });
+    return this.get(id);
+  }
+
+  // Periksa isian bukti terima. Bukti diunggah sebagai lampiran dokumen dulu (cara 'upload'); cara lain (WA, telepon,
+  // foto) berarti bukti menyusul dengan catatan wajib.
+  private async checkReceipt(tx: any, t: any, b: any, dropship: boolean) {
+    const by = String(b.receivedBy || '').trim();
+    if (!by) fail('Isi nama penerima barang');
+    const date = b.receivedDate || today();
+    if (date > today()) fail('Tanggal diterima tidak boleh setelah hari ini');
+    if (t.dateDone && date < wibDay(t.dateDone)) fail('Tanggal diterima tidak boleh sebelum barang keluar gudang');
+    const mode = b.proofMode || 'upload';
+    if (!PROOF_MODES[mode]) fail('Cara bukti terima tidak dikenal');
+    const note = String(b.proofNote || '').trim();
+    const ref = String(b.supplierRef || '').trim();
+    if (dropship && !ref) fail('Isi nomor surat jalan principal');
+    if (ref.length > 60) fail('Nomor surat jalan principal paling panjang 60 karakter');
+    let state = 'received';
+    if (mode === 'upload') {
+      const n = await tx.attachments.count({ where: { resModel: MODEL, resId: t.id } });
+      if (!n) fail('Unggah bukti terima dulu (lembar 1 bertanda tangan, BAST, atau foto serah terima)');
+    } else {
+      if (!note) fail('Bukti terima belum ada: isi catatan konfirmasinya (siapa, kapan, lewat apa)');
+      state = 'pending_proof';
+    }
+    const text = [
+      `diterima ${by} tanggal ${tglIndo(date)}`,
+      dropship ? `SJ principal ${ref}` : null,
+      state === 'received' ? 'bukti terima diunggah' : `bukti menyusul: ${PROOF_MODES[mode]} – ${note}`,
+    ]
+      .filter(Boolean)
+      .join('; ');
+    return {
+      text,
+      data: {
+        mtppReceiptState: state,
+        mtppReceivedBy: by,
+        mtppReceivedDate: date,
+        mtppProofMode: mode,
+        mtppProofNote: note || null,
+        ...(dropship ? { mtppSupplierRef: ref } : {}),
+      },
+    };
+  }
+
+  // Konfirmasi Diterima. Dropship yang belum divalidasi: validasi sekaligus. Surat jalan gudang yang Dalam Pengiriman:
+  // catat penerima dan bukti; qty diterima yang lebih kecil dari qty dikirim dikembalikan ke stok (ditolak/rusak) dan
+  // sisa SO dapat dikirim ulang. Bukti menyusul dilengkapi dengan memanggil ini lagi setelah bukti diunggah.
+  async receive(u: AuthUser, id: number, b: any = {}) {
+    const head = must(await this.db.stockTransfers.findFirst({ where: { id } }), 'Dokumen');
+    const t0: any = await this.get(id);
+    if (t0.kind !== 'outgoing') fail('Konfirmasi diterima hanya untuk surat jalan');
+    if (t0.dropship && !['done', 'cancel'].includes(t0.state)) return this.validate(u, id, b);
+    if (head.state !== 'done') fail('Surat jalan belum dikirim; klik Kirim dulu');
+    await this.db.$transaction(async (tx) => {
+      if (head.saleId) await lockRow(tx, 'sales_orders', head.saleId);
+      await lockRow(tx, 'stock_transfers', id);
+      const t: any = await tx.stockTransfers.findFirst({ where: { id } });
+      if (t.mtppReceiptState === 'received') fail('Surat jalan sudah dikonfirmasi diterima');
+      // bukti menyusul: lengkapi dengan bukti yang sudah diunggah, tanpa mengubah qty
+      if (t.mtppReceiptState === 'pending_proof') {
+        const n = await tx.attachments.count({ where: { resModel: MODEL, resId: id } });
+        if (!n) fail('Unggah bukti terima dulu');
+        await tx.stockTransfers.updateMany({
+          where: { id },
+          data: { mtppReceiptState: 'received', mtppProofMode: 'upload', writeUid: u.id },
+        });
+        await this.chatter.log(
+          MODEL,
+          id,
+          u.id,
+          'Bukti terima dilengkapi',
+          [{ field: 'Status', old: RECEIPT_STATE.pending_proof, new: RECEIPT_STATE.received }],
+          tx,
+        );
+        return;
+      }
+      if (t.mtppReceiptState !== 'shipped') fail('Surat jalan ini tidak menunggu konfirmasi diterima');
+      const r = await this.checkReceipt(tx, { ...t, id }, b, false);
+      const moves = await tx.stockMoves.findMany({ where: { pickingId: id } });
+      const got = new Map<number, number>();
+      for (const m of b.moves || []) {
+        const q = Number(m.quantity);
+        if (!Number.isFinite(q) || q < 0) fail('Qty diterima harus angka 0 atau lebih');
+        if (!moves.some((x: any) => x.id === Number(m.id))) fail('Baris barang tidak ditemukan pada surat jalan ini');
+        got.set(Number(m.id), q);
+      }
+      const rejected: string[] = [];
+      const cust = await this.stock.virtualLocation('customer', tx);
+      for (const m of moves) {
+        if (!got.has(m.id)) continue;
+        const sent = Number(m.quantity);
+        const rec = got.get(m.id)!;
+        if (rec > sent) fail('Qty diterima tidak boleh lebih dari qty dikirim');
+        const back = round2(sent - rec);
+        if (back <= 0) continue;
+        if (m.saleLineId) {
+          const l = must(await tx.salesOrderLines.findFirst({ where: { id: m.saleLineId } }), 'Baris SO');
+          if (Number(l.qtyInvoiced) > round2(Number(l.qtyDelivered) - back) + 1e-6)
+            fail('Barang yang ditolak sudah ditagih; balik invoice-nya dulu, lalu konfirmasi diterima');
+          await tx.salesOrderLines.updateMany({
+            where: { id: m.saleLineId },
+            data: { qtyDelivered: { decrement: back } },
+          });
+        }
+        // barang ditolak/rusak kembali ke lokasi gudang asalnya (mutasi tanpa dokumen, tercatat di riwayat surat jalan)
+        const wh = must(await tx.locations.findFirst({ where: { id: m.locationId } }), 'Lokasi gudang');
+        await this.stock.applyMove(tx, m.productId, cust, wh, back);
+        await tx.stockMoves.create({
+          data: {
+            productId: m.productId,
+            locationId: cust.id,
+            locationDestId: wh.id,
+            productUomQty: back,
+            quantity: back,
+            state: 'done',
+            date: nowDate(),
+            createUid: u.id,
+          },
+        });
+        const p = await tx.products.findFirst({ where: { id: m.productId } });
+        rejected.push(`${p?.defaultCode || m.productId} ${num(back)}`);
+      }
+      const note = [
+        r.data.mtppProofNote,
+        rejected.length ? `Ditolak/rusak kembali ke gudang: ${rejected.join(', ')}` : null,
+      ]
+        .filter(Boolean)
+        .join('. ');
+      await tx.stockTransfers.updateMany({
+        where: { id },
+        data: { ...r.data, mtppProofNote: note || null, writeUid: u.id },
+      });
+      const msg = `Dikonfirmasi ${r.text}${rejected.length ? `; ditolak/rusak kembali ke gudang: ${rejected.join(', ')}` : ''}`;
+      await this.chatter.log(
+        MODEL,
+        id,
+        u.id,
+        msg,
+        [{ field: 'Status', old: RECEIPT_STATE.shipped, new: RECEIPT_STATE[r.data.mtppReceiptState] }],
+        tx,
+      );
+      if (t.saleId) {
+        await this.chatter.log('sales_orders', t.saleId, u.id, `${t.name}: ${msg}`, [], tx);
         await refreshSale(tx, t.saleId);
         await graduateCustomer(tx, t.saleId, this.chatter, u.id);
       }
@@ -551,6 +755,8 @@ export class TransfersService {
       await this.db.users.findMany({ where: { id: u.id }, include: { partner: { select: { name: true } } } })
     ).map((x) => ({ name: x.partner.name, sig: x.signatureId }));
     const wh = await this.db.warehouses.findFirst({ where: { id: t.pickingType.warehouseId } });
+    const principal =
+      t.dropship && t.purchase ? await this.db.partners.findFirst({ where: { id: t.purchase.partnerId } }) : null;
     const rows = t.moves.map((m: any, i: number) => [
       i + 1,
       `[${m.code}] ${m.product}`,
@@ -560,8 +766,8 @@ export class TransfersService {
     ]);
     const isOut = t.kind === 'outgoing';
     const spec: any = {
-      title: isOut ? 'SURAT JALAN' : 'BUKTI PENERIMAAN BARANG',
-      titleEn: isOut ? 'Delivery Order' : 'Goods Receipt',
+      title: isOut ? (t.dropship ? 'SURAT JALAN – DROPSHIP' : 'SURAT JALAN') : 'BUKTI PENERIMAAN BARANG',
+      titleEn: isOut ? (t.dropship ? 'Delivery Order – Drop Shipment' : 'Delivery Order') : 'Goods Receipt',
       number: t.name,
       notesKey: isOut ? 'surat_jalan' : undefined,
       infoLeft: isOut
@@ -575,9 +781,20 @@ export class TransfersService {
             ['Gudang', 'Warehouse', wh?.name || '-'],
           ],
       infoRight: [
-        ['Tanggal', 'Date', tglIndo(t.dateDone ? new Date(t.dateDone).toISOString().slice(0, 10) : t.scheduledDate)],
+        ['Tanggal', 'Date', tglIndo(t.dateDone ? wibDay(t.dateDone) : t.scheduledDate)],
         ['Dokumen asal', 'Source', t.origin || '-'],
-        ['Gudang asal', 'From warehouse', isOut ? (t.dropship ? 'Dropship dari principal' : wh?.name || '-') : '-'],
+        ...(isOut && t.dropship
+          ? [
+              ['Dikirim oleh', 'Shipped by', `${principal?.name || 'Principal'} (langsung ke pelanggan)`],
+              ['No. SJ principal', 'Supplier DO No.', t.mtppSupplierRef || '__________________'],
+            ]
+          : [['Gudang asal', 'From warehouse', isOut ? wh?.name || '-' : '-']]),
+        ...(isOut && !t.dropship
+          ? [
+              ['Sopir', 'Driver', t.mtppDriver || '__________________'],
+              ['Kendaraan / No. polisi', 'Vehicle / Plate', t.mtppVehicle || '__________________'],
+            ]
+          : []),
         ...(t.backorderName ? [['Susulan dari', 'Backorder of', t.backorderName]] : []),
       ],
       columns: [
@@ -598,7 +815,9 @@ export class TransfersService {
       copies: isOut
         ? [
             'Lembar 1 – Pelanggan / Copy 1 – Customer',
-            'Lembar 2 – Gudang / Copy 2 – Warehouse',
+            t.dropship
+              ? 'Lembar 2 – Principal, menyertai barang / Copy 2 – Supplier, with the goods'
+              : 'Lembar 2 – Gudang / Copy 2 – Warehouse',
             'Lembar 3 – Finance / Copy 3 – Finance',
           ]
         : undefined,

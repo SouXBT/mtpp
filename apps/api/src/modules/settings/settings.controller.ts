@@ -77,6 +77,9 @@ export class SettingsController {
       ];
       ranges.push(['dpPercent', 0, 100, 'Uang muka minimal pelanggan lama harus 0 sampai 100 persen']);
       ranges.push(['poMinAmount', 0, 1e14, 'Batas minimal PO pelanggan harus 0 atau lebih (Rupiah)']);
+      ranges.push(['proofDays', 1, 90, 'Batas bukti terima menyusul harus 1 sampai 90 hari']);
+      if (b.invoiceNeedsProof !== undefined && typeof b.invoiceNeedsProof !== 'boolean')
+        fail('Tahan invoice sampai bukti terima harus ya atau tidak');
       for (const [k, lo, hi, msg] of ranges) {
         if (b[k] === undefined) continue;
         const x = Number(b[k]);

@@ -10,6 +10,9 @@ export const today = () => {
   const d = new Date(Date.now() + 7 * 3600 * 1000);
   return d.toISOString().slice(0, 10);
 };
+// tanggal (WIB) dari sebuah waktu, mis. waktu validasi surat jalan
+export const wibDay = (d: Date | string) =>
+  new Date(new Date(d).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 export const addDays = (iso: string, days: number) => {
   const d = new Date(iso + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + Number(days || 0));

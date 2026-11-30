@@ -17,6 +17,10 @@ export class PurchasingController {
   @Get('replenish/plan') @Perm('pengadaan', 'read') replenishPlan() {
     return this.po.replenishPlan();
   }
+  // status stok minimum per aturan; dibaca semua peran yang boleh melihat stok (Operasional ikut)
+  @Get('replenish/status') @Perm('stok', 'read') replenishStatus() {
+    return this.po.replenishStatus();
+  }
   @Post('replenish') @Perm('pengadaan', 'create') replenish(@CurrentUser() u: AuthUser) {
     return this.po.replenish(u);
   }

@@ -19,7 +19,7 @@ export const DATE_COLUMNS: Record<string, string[]> = {
     'mtppProformaDueDate',
   ],
   SalesPricelistItems: ['dateStart', 'dateEnd'],
-  StockTransfers: ['scheduledDate'],
+  StockTransfers: ['scheduledDate', 'mtppReceivedDate'],
   SupplierPrices: ['dateStart', 'dateEnd'],
 };
 

@@ -27,9 +27,12 @@ const withProof = (method, path, body) => {
   return fd;
 };
 
+// tanggal bisnis simulasi (stack uji, MOCK_DATE_HEADER=true): dipakai untuk mencatat pengiriman bertanggal mundur
+let MOCK = null;
 async function call(token, method, path, body, raw = false) {
   body = withProof(method, path, body);
   const headers = { Authorization: `Bearer ${token}` };
+  if (MOCK) headers['x-mock-date'] = MOCK;
   let payload;
   if (body instanceof FormData) payload = body;
   else if (body !== undefined) {
@@ -154,7 +157,10 @@ async function deliver(soId) {
 
 const so1 = await order(10);
 await stockFor(so1);
+// invoice bertanggal 60 hari lalu: barangnya juga dikirim pada tanggal itu (invoice tidak boleh sebelum surat jalan)
+MOCK = day(-60);
 await deliver(so1);
+MOCK = null;
 const inv1 = await call(F, 'POST', `/invoices/from-sale/${so1}`, { date: day(-60) });
 await call(F, 'POST', `/invoices/${inv1.id}/post`);
 let i1 = await call(F, 'GET', `/invoices/${inv1.id}`);

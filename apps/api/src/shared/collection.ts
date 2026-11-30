@@ -115,6 +115,11 @@ export const COLLECTION_DEFAULTS = {
   poMinAmount: 0,
   // uang muka minimal pelanggan lama sebelum surat jalan (persen dari total SO); pelanggan baru tetap lunas di muka
   dpPercent: 30,
+  // bukti terima surat jalan yang menyusul harus diunggah paling lambat sekian hari setelah tanggal diterima
+  proofDays: 7,
+  // true: invoice ditahan sampai semua surat jalan SO diterima dengan bukti (Pimpinan tetap boleh);
+  // false: invoice boleh dibuat dan ditandai "bukti terima belum ada"
+  invoiceNeedsProof: false,
 };
 
 // uang muka minimal (Rupiah) untuk sales order sebesar total

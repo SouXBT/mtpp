@@ -103,8 +103,8 @@ try {
   await idle(ops);
   r = await catat(adm, '2 surat jalan draf');
   cek(
-    r.teks.includes('Operasional memvalidasi surat jalan') && !r.teks.includes('membuat surat jalan'),
-    'tahap 2: validasi surat jalan',
+    r.teks.includes('Operasional mengirim barang dengan surat jalan') && !r.teks.includes('membuat surat jalan'),
+    'tahap 2: kirim barang dengan surat jalan',
   );
 
   const sjUrl = ops.url();
@@ -112,12 +112,38 @@ try {
   const tervalidasi = ops.waitForResponse(
     (x) => /\/transfers\/\d+\/validate/.test(x.url()) && x.request().method() === 'POST',
   );
-  await ops.getByRole('button', { name: 'Validasi', exact: true }).click();
+  await ops.getByRole('button', { name: 'Kirim (barang keluar)', exact: true }).click();
   await klikModal(ops);
   await tervalidasi;
-  r = await catat(adm, '3 surat jalan tervalidasi');
+  r = await catat(adm, '3a barang keluar, dalam pengiriman');
   cek(
-    !r.teks.includes('surat jalan') && r.teks.includes('Finance membuat invoice'),
+    r.teks.includes('mengonfirmasi barang diterima pelanggan') && r.teks.includes('Finance membuat invoice'),
+    'tahap 3a: konfirmasi diterima dan invoice',
+  );
+  // Konfirmasi Diterima lewat dialog: tanpa nama dan bukti tombolnya nonaktif
+  await ops.goto(sjUrl, { waitUntil: 'domcontentloaded' });
+  await idle(ops);
+  await ops.getByRole('button', { name: 'Konfirmasi Diterima', exact: true }).click();
+  const dlg = ops.locator('.ant-modal').last();
+  await dlg.waitFor();
+  const okBtn = dlg.getByRole('button', { name: 'Konfirmasi diterima' });
+  cek(await okBtn.isDisabled(), 'dialog Konfirmasi Diterima: tanpa nama dan bukti tombolnya nonaktif');
+  await dlg.getByPlaceholder('mis. Budi').fill('Budi (gudang pelanggan)');
+  cek(await okBtn.isDisabled(), 'dialog Konfirmasi Diterima: tanpa bukti tombolnya tetap nonaktif');
+  await dlg
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'bukti-terima.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 bukti') });
+  const diterima = ops.waitForResponse(
+    (x) => /\/transfers\/\d+\/receive/.test(x.url()) && x.request().method() === 'POST',
+  );
+  await okBtn.click();
+  await diterima;
+  await idle(ops);
+  r = await catat(adm, '3 surat jalan diterima');
+  cek(
+    !r.teks.includes('surat jalan') &&
+      !r.teks.includes('diterima pelanggan') &&
+      r.teks.includes('Finance membuat invoice'),
     'tahap 3: tinggal membuat invoice',
   );
 

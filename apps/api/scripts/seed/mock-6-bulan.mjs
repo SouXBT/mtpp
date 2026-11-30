@@ -56,6 +56,8 @@ async function call(token, method, path, body, day) {
     for (const [k, v] of Object.entries(body)) if (v !== undefined && v !== null) fd.append(k, String(v));
     fd.append('file', new Blob(['%PDF-1.4 bukti transfer contoh'], { type: 'application/pdf' }), 'bukti-transfer.pdf');
     payload = fd;
+  } else if (body instanceof FormData) {
+    payload = body;
   } else if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);
@@ -398,7 +400,20 @@ async function processPO(d, po, soId, label, arriveDays = [3, 12]) {
       );
       const confirmDrop = async (d3, t) => {
         try {
-          await call(O, 'POST', `/transfers/${t.id}/validate`, {}, d3);
+          // principal mengirim dengan surat jalannya sendiri; MTPP mencatat nomornya dan bukti terima
+          await uploadProof(t, d3);
+          await call(
+            O,
+            'POST',
+            `/transfers/${t.id}/receive`,
+            {
+              receivedBy: 'Penerima di lokasi pelanggan',
+              receivedDate: d3,
+              supplierRef: `SJP-${po.name.split('/').slice(-2).join('')}-${t.id}`,
+              proofMode: 'upload',
+            },
+            d3,
+          );
           count('dropship diterima pelanggan');
           if (soId) at(workday(addDays(d3, int(0, 2))), 'invoice', (d4) => invoice(d4, soId));
         } catch (e) {
@@ -492,12 +507,54 @@ async function deliver(d, soId, tries) {
       any = true;
     } catch (e) {
       if (tries >= 8) warn.push(`${d} validasi ${t.name}: ${e.msg}`);
+      continue;
+    }
+    try {
+      await receiveOut(t, d, so.name);
+    } catch (e) {
+      warn.push(`${d} terima ${t.name}: ${e.msg}`);
     }
   }
   if (any) at(workday(addDays(d, int(0, 2))), 'invoice', (d2) => invoice(d2, soId));
   const after = await call(O, 'GET', `/sales-orders/${soId}`, undefined, d);
   const left = after.lines.some((l) => !l.mtppIsDropship && Number(l.qtyDelivered) < Number(l.productUomQty));
   if (left && tries < 8) at(workday(addDays(d, int(2, 5))), 'kirim (sisa)', (d2) => deliver(d2, soId, tries + 1));
+}
+
+// bukti terima surat jalan: lembar 1 bertanda tangan diunggah sebagai lampiran dokumen
+const uploadProof = (t, d) => {
+  const fd = new FormData();
+  fd.append(
+    'file',
+    new Blob(['%PDF-1.4 bukti terima contoh'], { type: 'application/pdf' }),
+    `bukti-terima-${t.id}.pdf`,
+  );
+  return call(O, 'POST', `/records/stock_transfers/${t.id}/attachments`, fd, d);
+};
+let recvSeq = 0;
+// Konfirmasi Diterima tanpa angka acak (data lama tidak bergeser): pengiriman 2 hari terakhir masih dalam
+// pengiriman, sebagian kecil pengiriman minggu terakhir buktinya menyusul (konfirmasi WhatsApp), sisanya bukti diunggah
+async function receiveOut(t, d, soName) {
+  const n = ++recvSeq;
+  if (d >= addDays(END, -1)) {
+    count('surat jalan dalam pengiriman');
+    return;
+  }
+  const late = d >= addDays(END, -7) && n % 4 === 0;
+  if (!late) await uploadProof(t, d);
+  await call(
+    O,
+    'POST',
+    `/transfers/${t.id}/receive`,
+    {
+      receivedBy: `Penerima gudang ${soName}`,
+      receivedDate: d,
+      proofMode: late ? 'wa' : 'upload',
+      proofNote: late ? 'Pelanggan mengonfirmasi lewat WhatsApp; lembar 1 bertanda tangan menyusul' : undefined,
+    },
+    d,
+  );
+  count(late ? 'surat jalan diterima, bukti menyusul' : 'surat jalan diterima dengan bukti');
 }
 
 async function invoice(d, soId) {

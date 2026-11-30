@@ -49,6 +49,9 @@ export async function graduateCustomer(
   if (!so?.partner?.mtppIsNewCustomer || !['sale', 'done'].includes(so.state)) return;
   const lines = await tx.salesOrderLines.findMany({ where: { orderId: saleId } });
   if (!lines.length || !lines.every((l: any) => Number(l.qtyDelivered) >= Number(l.productUomQty))) return;
+  // barang yang masih dalam pengiriman belum dihitung diterima pelanggan
+  const inTransit = await tx.stockTransfers.count({ where: { saleId, state: 'done', mtppReceiptState: 'shipped' } });
+  if (inTransit) return;
   const paid = await salePayments(tx, saleId);
   if (paid.amount < Number(so.amountTotal) - 0.5) return;
   await tx.partners.updateMany({ where: { id: so.partnerId }, data: { mtppIsNewCustomer: false } });
@@ -56,7 +59,7 @@ export async function graduateCustomer(
     'partners',
     so.partnerId,
     uid,
-    `Tidak lagi pelanggan baru: ${so.name} sudah terkirim seluruhnya dan lunas`,
+    `Tidak lagi pelanggan baru: ${so.name} sudah diterima seluruhnya dan lunas`,
     [{ field: 'Pelanggan baru', old: 'ya', new: 'tidak' }],
     tx,
   );

@@ -17,6 +17,7 @@ import {
   terbilang,
   terbilangEn,
   tglIndo,
+  wibDay,
   today,
 } from '../../shared/util';
 import {
@@ -338,6 +339,21 @@ export class BillingService {
       words: terbilang(Number(e.amountTotal)),
       wordsEn: terbilangEn(Number(e.amountTotal)),
       emailStatus: await this.email.lastStatus(MODEL, id),
+      // surat jalan SO yang belum diterima dengan bukti (penanda di invoice)
+      proofMissing:
+        e.moveType === 'out_invoice' && e.saleId
+          ? (
+              await this.db.stockTransfers.findMany({
+                where: {
+                  saleId: e.saleId,
+                  state: 'done',
+                  pickingType: { code: 'outgoing' },
+                  mtppReceiptState: { in: ['shipped', 'pending_proof'] },
+                },
+                select: { id: true, name: true, mtppReceiptState: true },
+              })
+            ).map((x) => ({ id: x.id, name: x.name, state: x.mtppReceiptState }))
+          : [],
       overdue: sum
         ? sum.overdue
         : e.state === 'posted' && Number(e.amountResidual) > 0 && !!e.invoiceDateDue && e.invoiceDateDue < today(),
@@ -363,6 +379,23 @@ export class BillingService {
         .filter((x) => x.q > 0);
       if (!lines.length) fail('Belum ada barang terkirim yang belum ditagih');
       const date = b.date || today();
+      const outs = await tx.stockTransfers.findMany({
+        where: { saleId, state: 'done', pickingType: { code: 'outgoing' } },
+        select: { name: true, dateDone: true, mtppReceiptState: true },
+      });
+      // invoice tidak boleh bertanggal sebelum barang terakhir dikirim
+      const lastOut = outs
+        .map((x) => (x.dateDone ? wibDay(x.dateDone) : ''))
+        .sort()
+        .pop();
+      if (lastOut && date < lastOut)
+        fail(`Tanggal invoice tidak boleh sebelum tanggal surat jalan terakhir (${tglIndo(lastOut)})`);
+      // bukti terima: bila diatur wajib, invoice ditahan sampai semua surat jalan diterima dengan bukti (Pimpinan boleh)
+      const noProof = outs.filter((x) => x.mtppReceiptState && x.mtppReceiptState !== 'received').map((x) => x.name);
+      if (noProof.length && (await collectionSettings(tx)).invoiceNeedsProof && u.group !== 'PIMPINAN')
+        fail(
+          `Bukti terima belum lengkap untuk ${noProof.join(', ')}. Konfirmasi diterima dan unggah buktinya dulu, atau minta Pimpinan membuat invoice.`,
+        );
       const prod = lines.map((x) => {
         // subtotal dihitung seperti baris SO (harga x qty x (1 - diskon)) lalu dibulatkan sekali,
         // sehingga total invoice sama dengan total SO dan tidak meninggalkan sisa receh
@@ -960,7 +993,11 @@ export class BillingService {
           u.id,
           kind === 'lunas'
             ? `Pelunasan ${rupiah(amount)} diterima (${e.name})`
-            : `Uang muka ${rupiah(amount)} diterima (${e.name}); sisa ${rupiah(left - amount)} dilunasi paling lambat ${tglIndo(b.settleDate || so.mtppSettleDate)}`,
+            : `Uang muka ${rupiah(amount)} diterima (${e.name}); sisa ${rupiah(left - amount)} ${
+                b.settleDate || so.mtppSettleDate
+                  ? `dilunasi paling lambat ${tglIndo(b.settleDate || so.mtppSettleDate)}`
+                  : 'ditagih lewat invoice sesuai term of payment'
+              }`,
           [],
           tx,
         );

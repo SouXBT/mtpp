@@ -8,7 +8,9 @@ const BAYAR =
 const KIRIM = 'Berikutnya: Operasional membuat surat jalan.';
 const POSTING = 'Berikutnya: Finance memposting invoice.';
 const BAYARINV = 'Berikutnya: Finance mencatat pembayaran invoice.';
-const VALIDASI = 'Berikutnya: Operasional memvalidasi surat jalan.';
+const VALIDASI = 'Berikutnya: Operasional mengirim barang dengan surat jalan (Kirim).';
+const TERIMA = 'Berikutnya: Operasional mengonfirmasi barang diterima pelanggan (nama penerima dan bukti terima).';
+const BUKTI = 'Berikutnya: Operasional melengkapi bukti terima surat jalan yang masih menyusul.';
 const TAGIH = 'Berikutnya: Finance membuat invoice.';
 
 test('langkah berikutnya menurut keadaan SO', () => {
@@ -62,6 +64,10 @@ test('surat jalan keluar yang belum selesai memberi langkah validasi', () => {
   for (const st of ['draft', 'waiting', 'assigned'])
     assert.deepEqual(nextSteps({ state: 'sale', transfers: [{ code: 'outgoing', state: st }] }), [VALIDASI]);
   assert.deepEqual(nextSteps({ state: 'sale', transfers: [{ code: 'outgoing', state: 'done' }] }), []);
+  assert.deepEqual(
+    nextSteps({ state: 'sale', transfers: [{ code: 'outgoing', state: 'done', mtppReceiptState: 'received' }] }),
+    [],
+  );
   assert.deepEqual(nextSteps({ state: 'sale', transfers: [{ code: 'incoming', state: 'draft' }] }), []);
 });
 
@@ -93,4 +99,36 @@ test('pelanggan baru sudah DP: tagih pelunasan pada tanggal yang disepakati', ()
     mtppSettleDate: '2026-12-04',
   });
   assert.ok(s.some((x) => x.includes('menagih pelunasan sisa paling lambat') && x.includes('2026')));
+});
+
+test('surat jalan dalam pengiriman dan bukti menyusul meminta konfirmasi diterima', () => {
+  const t = (r: string) => [{ code: 'outgoing', state: 'done', mtppReceiptState: r }];
+  assert.deepEqual(nextSteps({ state: 'sale', transfers: t('shipped') }), [TERIMA]);
+  assert.deepEqual(nextSteps({ state: 'done', transfers: t('pending_proof') }), [BUKTI]);
+});
+
+test('dropship: PO dropship setelah uang muka, konfirmasi diterima dari principal', () => {
+  const s = nextSteps({
+    state: 'sale',
+    lines: [{ mtppIsDropship: true }],
+    payment: { dpMet: false, dpPercent: 30 },
+    purchaseOrders: [{ name: 'PO/1', state: 'draft', isDropship: true }],
+  });
+  assert.ok(s.some((x) => x.includes('PO dropship ke principal dan surat jalan setelah uang muka masuk')));
+  assert.ok(!s.some((x) => x.includes('Menunggu barang dari principal')));
+  assert.ok(!s.some((x) => x.includes('mengirim PO dropship')));
+  const s2 = nextSteps({
+    state: 'sale',
+    payment: { dpMet: true },
+    purchaseOrders: [{ name: 'PO/1', state: 'sent', isDropship: true }],
+  });
+  assert.ok(s2.some((x) => x.includes('mengirim PO dropship (PO/1)')));
+  const s3 = nextSteps({
+    state: 'sale',
+    payment: { dpMet: true },
+    purchaseOrders: [{ name: 'PO/1', state: 'purchase', isDropship: true }],
+    transfers: [{ code: 'outgoing', state: 'waiting', dropship: true }],
+  });
+  assert.ok(s3.some((x) => x.includes('Principal mengirim barang langsung ke pelanggan')));
+  assert.ok(!s3.some((x) => x.includes('Kirim)')));
 });

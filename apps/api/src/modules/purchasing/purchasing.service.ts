@@ -251,6 +251,51 @@ export class PurchasingService {
     return plan;
   }
 
+  // Status per aturan stok minimum (halaman Stok Minimum, pemberitahuan stok rendah). Satu definisi untuk semua layar:
+  // aman (stok bebas >= minimum), dipesan (stok bebas < minimum, tetapi stok bebas + barang PO isi ulang yang belum
+  // datang >= minimum), perlu (harus dipesan lewat Isi Ulang), tidak_bisa (ada yang harus diperbaiki dulu).
+  async replenishStatus() {
+    const rows = (await this.stock.overview({})).filter((r: any) => r.minQty != null && Number(r.minQty) > 0);
+    const open = await this.db.purchaseOrderLines.findMany({
+      where: { mtppSaleLineId: null, order: { state: { in: ['draft', 'sent', 'purchase'] }, isDropship: false } },
+      select: {
+        productId: true,
+        productQty: true,
+        qtyReceived: true,
+        order: { select: { id: true, name: true, state: true, warehouseId: true } },
+      },
+    });
+    const plan = await this.replenishPlan();
+    return rows.map((r: any) => {
+      const mine = open.filter(
+        (l: any) =>
+          l.productId === r.productId &&
+          l.order.warehouseId === r.warehouseId &&
+          Number(l.productQty) > Number(l.qtyReceived),
+      );
+      const incoming = round2(mine.reduce((a: number, l: any) => a + Number(l.productQty) - Number(l.qtyReceived), 0));
+      const p = plan.find((x) => x.productId === r.productId && x.warehouseId === r.warehouseId);
+      const free = Number(r.free);
+      const min = Number(r.minQty);
+      const status = free >= min ? 'aman' : !p ? 'dipesan' : p.issue ? 'tidak_bisa' : 'perlu';
+      const pos = [...new Map(mine.map((l: any) => [l.order.id, l.order])).values()];
+      return {
+        productId: r.productId,
+        code: r.code,
+        product: r.product,
+        warehouseId: r.warehouseId,
+        warehouse: r.warehouse,
+        minQty: min,
+        free,
+        incoming,
+        status,
+        issue: p?.issue ?? null,
+        orderQty: p && !p.issue ? p.qty : 0,
+        pos,
+      };
+    });
+  }
+
   async replenish(u: AuthUser) {
     const created: any[] = [];
     await this.db.$transaction(async (tx) => {

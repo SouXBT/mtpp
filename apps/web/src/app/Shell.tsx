@@ -6,6 +6,7 @@ import { useAuth, useCan } from './auth';
 import { Module, activeItem, activeModule, moduleEntry, visibleModules } from './nav';
 import { initials, tgl } from '../shared/lib';
 import { useFetch } from '../shared/hooks';
+import { minStatusText, useMinStatus } from '../features/purchasing/Replenish';
 
 export interface ShellContext {
   setNavHint(h: string | null): void;
@@ -32,11 +33,26 @@ export default function Shell() {
   const can = useCan();
   const low = useFetch<any[]>(can('stok') ? '/stock' : null, { low: 'true' }, [loc.pathname]);
   const lowRows = low.data || [];
-  const total = due.length + lowRows.length;
+  // status stok minimum (perlu dipesan / sudah dipesan / perlu diperbaiki) dan kekurangan untuk SO tanpa aturan minimum
+  const minSt = useMinStatus(loc.pathname);
+  const soShort = lowRows.filter((r) => r.minQty == null).length;
+  const lowText = [minStatusText(minSt), soShort ? `${soShort} kurang untuk SO (lewat Perlu PO Principal)` : null]
+    .filter(Boolean)
+    .join(', ');
+  // bukti terima surat jalan yang menyusul dan sudah lewat batas (Pengaturan > Penagihan)
+  const proof = useFetch<any[]>(
+    can('gudang') ? '/transfers' : null,
+    { kind: 'outgoing', state: 'done', receipt: 'pending_proof', proofOverdue: 'true' },
+    [loc.pathname],
+  );
+  const proofRows = proof.data || [];
+  const total = due.length + lowRows.length + proofRows.length;
   // pemberitahuan sekali per sesi login, dan lagi bila jumlah produk stok rendah bertambah
   useEffect(() => {
     // pop-up hanya untuk yang dapat menindaklanjuti (gudang atau pengadaan); peran lain cukup lewat lonceng
     if (!lowRows.length || !me || !(can('pengadaan', 'create') || can('gudang', 'write'))) return;
+    // tunggu status stok minimum dimuat supaya ringkasannya ikut tampil
+    if (minSt.loading) return;
     const key = `mtpp-low-stock-${me.id}`;
     const seen = Number(sessionStorage.getItem(key) || 0);
     if (lowRows.length <= seen) return;
@@ -50,7 +66,8 @@ export default function Shell() {
             .slice(0, 3)
             .map((r) => `${r.product} (${r.warehouse})`)
             .join(', ')}
-          {lowRows.length > 3 && `, dan ${lowRows.length - 3} lainnya`}. Stok bebas di bawah batas minimum.
+          {lowRows.length > 3 && `, dan ${lowRows.length - 3} lainnya`}. Stok bebas di bawah batas minimum
+          {lowText ? `: ${lowText}` : ''}.{!can('pengadaan', 'create') && ' Pemesanan ke principal dilakukan Finance.'}
         </>
       ),
       placement: 'bottomRight',
@@ -59,14 +76,14 @@ export default function Shell() {
         <a
           onClick={() => {
             notification.destroy('low-stock');
-            nav('/stok?low=true');
+            nav('/stok/minimum');
           }}
         >
-          Lihat stok
+          {can('pengadaan', 'create') && minSt.perlu.length ? 'Pesan ulang' : 'Lihat status'}
         </a>
       ),
     });
-  }, [lowRows.length, me]);
+  }, [lowRows.length, me, minSt.loading]);
   const modMenu = { items: mods.map((m) => ({ key: m.key, label: m.label, onClick: () => nav(moduleEntry(m)) })) };
 
   const subRef = useRef<HTMLElement>(null);
@@ -121,19 +138,51 @@ export default function Shell() {
             title="Pemberitahuan"
             content={
               <div style={{ width: 320 }}>
+                {proofRows.length > 0 && (
+                  <List
+                    size="small"
+                    header={<b>Bukti terima terlambat</b>}
+                    dataSource={proofRows.slice(0, 5)}
+                    footer={<Link to="/stok/surat-jalan?tab=proof">Lihat semua surat jalan bukti belum lengkap</Link>}
+                    renderItem={(r: any) => (
+                      <List.Item style={{ cursor: 'pointer' }} onClick={() => nav(`/stok/dok/${r.id}`)}>
+                        <List.Item.Meta
+                          avatar={<WarningFilled style={{ color: '#90241D' }} />}
+                          title={r.name}
+                          description={
+                            <span className="loss">
+                              {r.partner} · diterima {tgl(r.mtppReceivedDate)}, bukti belum diunggah
+                            </span>
+                          }
+                        />
+                      </List.Item>
+                    )}
+                  />
+                )}
                 {lowRows.length > 0 && (
                   <List
                     size="small"
-                    header={<b>Stok rendah</b>}
+                    header={
+                      <>
+                        <b>Stok rendah</b>
+                        {lowText && (
+                          <div className="muted" style={{ fontSize: 12 }}>
+                            {lowText}
+                          </div>
+                        )}
+                      </>
+                    }
                     dataSource={lowRows.slice(0, 5)}
                     footer={
                       <span style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
                         <Link to="/stok?low=true">
                           {lowRows.length > 5 ? `Lihat semua ${lowRows.length} produk` : 'Buka Stok per Gudang'}
                         </Link>
-                        {can('pengadaan', 'create') && (
-                          <Link to="/pengadaan/perlu-pesanan">Isi ulang stok ke principal</Link>
-                        )}
+                        <Link to="/stok/minimum">
+                          {can('pengadaan', 'create') && minSt.perlu.length
+                            ? `Pesan ulang (${minSt.perlu.length} perlu dipesan)`
+                            : 'Status stok minimum'}
+                        </Link>
                       </span>
                     }
                     renderItem={(r: any) => (
@@ -171,7 +220,8 @@ export default function Shell() {
                     )}
                   />
                 ) : (
-                  !lowRows.length && (
+                  !lowRows.length &&
+                  !proofRows.length && (
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Tidak ada pemberitahuan" />
                   )
                 )}

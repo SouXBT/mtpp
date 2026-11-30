@@ -169,6 +169,16 @@ const receiveAll = async (poId, qty) => {
     moves: t.moves.map((m) => ({ id: m.id, quantity: qty ?? m.productUomQty })),
   });
 };
+// Konfirmasi Diterima surat jalan dengan bukti terima yang diunggah lebih dulu
+const uploadProof = (id) => {
+  const fd = new FormData();
+  fd.append('file', new Blob(['%PDF-1.4 bukti terima'], { type: 'application/pdf' }), 'bukti-terima.pdf');
+  return call(O, 'POST', `/records/stock_transfers/${id}/attachments`, fd);
+};
+const receiveSJ = async (id, extra = {}) => {
+  await uploadProof(id);
+  return call(O, 'POST', `/transfers/${id}/receive`, { receivedBy: 'Penerima uji', proofMode: 'upload', ...extra });
+};
 const physical = async (p) => (await call(O, 'GET', `/stock?q=${encodeURIComponent(p.code)}`))[0]?.physical ?? 0;
 // PO baru yang kuantitasnya sudah diterima seluruhnya
 async function receivedPO(cQty = 3) {
@@ -553,8 +563,19 @@ await test('B1 penanda pelanggan baru', async () => {
   const bt = await call(O, 'GET', `/transfers/${bo.id}`);
   await call(O, 'POST', `/transfers/${bo.id}/validate`, { moves: bt.moves.map((m) => ({ id: m.id, quantity: 1 })) });
   check(
+    (await call(S, 'GET', `/partners/${c.id}`)).mtppIsNewCustomer === true,
+    'lunas dan sudah dikirim seluruhnya, tetapi masih dalam pengiriman: masih baru',
+  );
+  await receiveSJ(d.id);
+  check((await call(S, 'GET', `/partners/${c.id}`)).mtppIsNewCustomer === true, 'baru sebagian diterima: masih baru');
+  await call(O, 'POST', `/transfers/${bo.id}/receive`, {
+    receivedBy: 'Penerima uji',
+    proofMode: 'telepon',
+    proofNote: 'dikonfirmasi lewat telepon',
+  });
+  check(
     (await call(S, 'GET', `/partners/${c.id}`)).mtppIsNewCustomer === false,
-    'lunas dan terkirim seluruhnya: bukan baru lagi',
+    'lunas dan diterima seluruhnya (bukti menyusul juga dihitung diterima): bukan baru lagi',
   );
   const msgs = await call(P, 'GET', `/records/partners/${c.id}/messages`);
   check(
@@ -1477,7 +1498,13 @@ await test('uang muka minimal pelanggan lama sebelum surat jalan', async () => {
       kind: 'lunas',
       method: 'BNK',
     });
-    await call(O, 'POST', `/transfers/${dt.id}/validate`, {});
+    await rejected(
+      call(O, 'POST', `/transfers/${dt.id}/receive`, { receivedBy: 'Penerima uji', proofMode: 'upload' }),
+      400,
+      /nomor surat jalan principal/,
+      'dropship tanpa No. SJ principal ditolak',
+    );
+    await receiveSJ(dt.id, { supplierRef: 'SJP-UJI-1' });
     check(
       (await call(O, 'GET', `/transfers/${dt.id}`)).state === 'done',
       'setelah lunas: surat jalan dropship dikonfirmasi diterima pelanggan',
@@ -1485,6 +1512,184 @@ await test('uang muka minimal pelanggan lama sebelum surat jalan', async () => {
   } finally {
     await call(A, 'PUT', '/settings/collection', { ...cur, dpPercent: 0 });
   }
+});
+
+await test('Kirim lalu Konfirmasi Diterima surat jalan: bukti terima, bukti menyusul, barang ditolak', async () => {
+  const day = (n) => new Date(Date.now() + 7 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+  const p = await withStock(6);
+  const q = await quote(regular, [line(p, 5)]);
+  await confirm(q);
+  const [d] = await call(O, 'POST', `/transfers/from-sale/${q.id}`);
+  await call(O, 'PATCH', `/transfers/${d.id}`, { driver: 'Slamet', vehicle: 'L 1234 AB' });
+  const before = await physical(p);
+  await call(O, 'POST', `/transfers/${d.id}/validate`, {});
+  let t = await call(O, 'GET', `/transfers/${d.id}`);
+  check(
+    t.state === 'done' && t.mtppReceiptState === 'shipped' && t.stateLabel === 'Dalam Pengiriman',
+    'Kirim: status Dalam Pengiriman',
+  );
+  check(before - (await physical(p)) === 5, 'stok fisik berkurang saat barang keluar gudang');
+  check(t.mtppDriver === 'Slamet' && t.mtppVehicle === 'L 1234 AB', 'sopir dan kendaraan tersimpan');
+  check(
+    (await call(O, 'GET', `/transfers/${d.id}/pdf`, undefined, true)).ok,
+    'PDF surat jalan dengan sopir dan kendaraan',
+  );
+  check(
+    (await call(O, 'GET', '/transfers?kind=outgoing&state=done&receipt=shipped')).some((x) => x.id === d.id),
+    'tampil di daftar Dalam pengiriman',
+  );
+  await rejected(
+    call(O, 'POST', `/transfers/${d.id}/receive`, { receivedBy: 'Budi', proofMode: 'upload' }),
+    400,
+    /Unggah bukti terima/,
+    'konfirmasi tanpa bukti terima ditolak',
+  );
+  await rejected(
+    call(O, 'POST', `/transfers/${d.id}/receive`, { receivedBy: ' ', proofMode: 'wa', proofNote: 'x' }),
+    400,
+    /nama penerima/,
+    'tanpa nama penerima ditolak',
+  );
+  await rejected(
+    call(O, 'POST', `/transfers/${d.id}/receive`, { receivedBy: 'Budi', proofMode: 'wa' }),
+    400,
+    /catatan/,
+    'bukti menyusul tanpa catatan ditolak',
+  );
+  await rejected(
+    call(O, 'POST', `/transfers/${d.id}/receive`, {
+      receivedBy: 'Budi',
+      receivedDate: day(1),
+      proofMode: 'wa',
+      proofNote: 'x',
+    }),
+    400,
+    /setelah hari ini/,
+    'tanggal diterima besok ditolak',
+  );
+  await rejected(
+    call(O, 'POST', `/transfers/${d.id}/receive`, {
+      receivedBy: 'Budi',
+      receivedDate: day(-3),
+      proofMode: 'wa',
+      proofNote: 'x',
+    }),
+    400,
+    /sebelum barang keluar/,
+    'tanggal diterima sebelum barang keluar ditolak',
+  );
+  // 1 unit rusak ditolak pelanggan, bukti menyusul lewat WhatsApp
+  await call(O, 'POST', `/transfers/${d.id}/receive`, {
+    receivedBy: 'Budi',
+    proofMode: 'wa',
+    proofNote: 'dikonfirmasi lewat WhatsApp, lembar 1 menyusul',
+    moves: t.moves.map((m) => ({ id: m.id, quantity: Number(m.quantity) - 1 })),
+  });
+  t = await call(O, 'GET', `/transfers/${d.id}`);
+  check(
+    t.mtppReceiptState === 'pending_proof' && /bukti menyusul/.test(t.stateLabel),
+    'bukti menyusul: status tercatat',
+  );
+  check(before - (await physical(p)) === 4, '1 unit ditolak kembali ke stok gudang');
+  const so = await call(S, 'GET', `/sales-orders/${q.id}`);
+  check(
+    Number(so.lines[0].qtyDelivered) === 4 && so.deliverable === true,
+    'qty terkirim 4, sisa SO bisa dikirim ulang',
+  );
+  await rejected(
+    call(F, 'POST', `/invoices/from-sale/${q.id}`, { date: day(-1) }),
+    400,
+    /sebelum tanggal surat jalan/,
+    'invoice bertanggal sebelum surat jalan ditolak',
+  );
+  const col = (await call(A, 'GET', '/settings')).collection || {};
+  await call(A, 'PUT', '/settings/collection', { ...col, invoiceNeedsProof: true });
+  try {
+    await rejected(
+      call(F, 'POST', `/invoices/from-sale/${q.id}`, {}),
+      400,
+      /Bukti terima belum lengkap/,
+      'aturan tahan invoice: Finance ditahan sampai bukti lengkap',
+    );
+  } finally {
+    await call(A, 'PUT', '/settings/collection', { ...col, invoiceNeedsProof: false });
+  }
+  const inv = await call(F, 'POST', `/invoices/from-sale/${q.id}`, {});
+  check(
+    (await call(F, 'GET', `/invoices/${inv.id}`)).proofMissing?.length === 1,
+    'invoice menandai bukti terima belum ada',
+  );
+  await call(F, 'POST', `/invoices/${inv.id}/post`);
+  await rejected(
+    call(O, 'POST', `/transfers/${d.id}/receive`, {}),
+    400,
+    /Unggah bukti/,
+    'lengkapi tanpa unggah ditolak',
+  );
+  await uploadProof(d.id);
+  await call(O, 'POST', `/transfers/${d.id}/receive`, {});
+  check((await call(O, 'GET', `/transfers/${d.id}`)).mtppReceiptState === 'received', 'bukti dilengkapi: Diterima');
+  check((await call(F, 'GET', `/invoices/${inv.id}`)).proofMissing?.length === 0, 'tanda di invoice hilang');
+  await rejected(
+    call(O, 'POST', `/transfers/${d.id}/receive`, {}),
+    400,
+    /sudah dikonfirmasi/,
+    'konfirmasi dua kali ditolak',
+  );
+  // sisa 1 dikirim ulang dan ditagih; barang yang sudah ditagih tidak bisa ditolak lagi
+  const [d2] = await call(O, 'POST', `/transfers/from-sale/${q.id}`);
+  await call(O, 'POST', `/transfers/${d2.id}/validate`, {});
+  const inv2 = await call(F, 'POST', `/invoices/from-sale/${q.id}`, {});
+  await call(F, 'POST', `/invoices/${inv2.id}/post`);
+  const t2 = await call(O, 'GET', `/transfers/${d2.id}`);
+  await uploadProof(d2.id);
+  await rejected(
+    call(O, 'POST', `/transfers/${d2.id}/receive`, {
+      receivedBy: 'Budi',
+      proofMode: 'upload',
+      moves: t2.moves.map((m) => ({ id: m.id, quantity: 0 })),
+    }),
+    400,
+    /sudah ditagih/,
+    'menolak barang yang sudah ditagih ditolak',
+  );
+  await call(O, 'POST', `/transfers/${d2.id}/receive`, { receivedBy: 'Budi', proofMode: 'upload' });
+  check((await call(S, 'GET', `/sales-orders/${q.id}`)).state === 'done', 'semua diterima dan ditagih: SO selesai');
+  await rejected(
+    call(O, 'POST', `/transfers/${d2.id}/validate`, {}),
+    400,
+    /selesai atau batal/,
+    'surat jalan yang sudah keluar tidak bisa dikirim ulang',
+  );
+});
+
+await test('Status stok minimum: perlu dipesan, sudah dipesan, aman', async () => {
+  const p = await withStock(2);
+  const row = (await call(O, 'GET', `/stock?q=${encodeURIComponent(p.code)}`))[0];
+  await call(A, 'POST', '/stock-rules', { productId: p.id, warehouseId: row.warehouseId, minQty: 5 });
+  const st = async () => (await call(O, 'GET', '/purchase-orders/replenish/status')).find((r) => r.productId === p.id);
+  const s1 = await st();
+  check(s1?.status === 'perlu' && s1.orderQty === 8, `stok 2 < minimum 5: perlu dipesan 8 (dibaca Operasional)`);
+  await rejected(
+    call(O, 'POST', '/purchase-orders/replenish'),
+    403,
+    null,
+    'Operasional tidak bisa membuat PO isi ulang',
+  );
+  await call(F, 'POST', '/purchase-orders/replenish');
+  const s2 = await st();
+  check(
+    s2.status === 'dipesan' && s2.pos.length === 1 && s2.incoming === 8,
+    'setelah Isi Ulang: sudah dipesan dengan PO-nya',
+  );
+  check(
+    !(await call(F, 'GET', '/purchase-orders/replenish/plan')).some((x) => x.productId === p.id),
+    'produk yang sudah dipesan tidak dipesan dua kali',
+  );
+  await payDp(F, s2.pos[0].id);
+  await call(F, 'POST', `/purchase-orders/${s2.pos[0].id}/confirm`);
+  await receiveAll(s2.pos[0].id);
+  check((await st()).status === 'aman', 'barang diterima: aman');
 });
 
 console.log(`\nRingkasan edge-flow: ${passed} lulus, ${failed} gagal`);

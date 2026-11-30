@@ -31,6 +31,7 @@ import Crud from '../../shared/Crud';
 import { PaymentFields, ProofInput } from '../sales/Sales';
 import { isCreatingPO, useCreatePO } from './createPO';
 import { ReplenishButton } from './Replenish';
+import { ReceiveModal } from '../stock/ReceiveModal';
 
 const PAY_STATES = ['menunggu barang', 'menunggu tagihan', 'belum dikonfirmasi', 'belum dibayar', 'sebagian', 'lunas'];
 
@@ -268,6 +269,7 @@ export function PODetail() {
   const [dpOpen, setDpOpen] = useState(false);
   const [waiveOpen, setWaiveOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
+  const [recvT, setRecvT] = useState<any>(null);
   useEffect(() => {
     if (doc.data) {
       setO(JSON.parse(JSON.stringify(doc.data)));
@@ -331,6 +333,13 @@ export function PODetail() {
     });
   // penerimaan (atau surat jalan dropship) yang belum divalidasi; divalidasi langsung dari PO sebesar kuantitas pesanan
   const openTransfers = (o.transfers || []).filter((t: any) => !['done', 'cancel'].includes(t.state));
+  // dropship: dialog Konfirmasi Diterima (No. SJ principal dan bukti terima) untuk surat jalan dropship yang terbuka
+  const receiveDropship = async () => {
+    const tr = openTransfers[0];
+    if (!tr) return;
+    const d = await run(api.get(`/transfers/${tr.id}`));
+    if (d) setRecvT(d);
+  };
   const receiveAll = () =>
     Modal.confirm({
       title: o.isDropship ? 'Konfirmasi barang dropship diterima pelanggan?' : 'Terima semua barang PO ini?',
@@ -405,7 +414,7 @@ export function PODetail() {
           <Button onClick={() => setWaiveOpen(true)}>Konfirmasi tanpa Uang Muka</Button>
         )}
         {o.state === 'purchase' && openTransfers.length > 0 && can('gudang', 'write') && (
-          <Button type={dirty ? 'default' : 'primary'} onClick={receiveAll}>
+          <Button type={dirty ? 'default' : 'primary'} onClick={o.isDropship ? receiveDropship : receiveAll}>
             {o.isDropship ? 'Konfirmasi Diterima Pelanggan' : 'Terima Barang'}
           </Button>
         )}
@@ -759,6 +768,15 @@ export function PODetail() {
           onClose={(r) => {
             setBillOpen(false);
             if (r) nav(`/pengadaan/tagihan/${r.id}`);
+          }}
+        />
+      )}
+      {recvT && (
+        <ReceiveModal
+          t={recvT}
+          onClose={(ok) => {
+            setRecvT(null);
+            if (ok) reload();
           }}
         />
       )}

@@ -7,11 +7,12 @@ import { useCan } from '../../app/auth';
 import { useFetch, useQueryState } from '../../shared/hooks';
 import { api, openFile, qf, run, tgl, tglJam } from '../../shared/lib';
 import { LABEL, emptyText, PageHead, Pill, RelatedBar, SearchBar, StatusBar } from '../../shared/ui';
-import { ReplenishButton } from '../purchasing/Replenish';
+import { ReplenishButton, minStatusText, useMinStatus } from '../purchasing/Replenish';
 import { GroupSelect, groupCols, groupRows } from '../../shared/ui';
 import Chatter from '../../shared/Chatter';
 import Crud from '../../shared/Crud';
 import { useCreateDelivery } from './createDelivery';
+import { ReceiveModal } from './ReceiveModal';
 
 export function StockOverview() {
   const [qs, set] = useQueryState({});
@@ -22,6 +23,7 @@ export function StockOverview() {
     q: qs.q,
   });
   const low = useFetch<any[]>('/stock', { low: 'true' });
+  const minSt = useMinStatus();
   const wh = useFetch<any[]>('/warehouses');
   const cats = useFetch<any[]>('/categories');
   const [q, setQ] = useState(qs.q || '');
@@ -72,12 +74,15 @@ export function StockOverview() {
         </Button>
         <span className="spacer" />
         {(low.data?.length || 0) > 0 && (
-          <span className="pill red">
-            <WarningFilled /> Stok rendah: {low.data!.length} produk
-          </span>
+          <Link to="/stok/minimum">
+            <span className="pill red">
+              <WarningFilled /> Stok rendah: {low.data!.length} produk
+              {minStatusText(minSt) ? ` (${minStatusText(minSt)})` : ''}
+            </span>
+          </Link>
         )}
         {/* masalah dan tindakannya di satu tempat: stok rendah langsung bisa dipesan ulang ke principal */}
-        <ReplenishButton type={(low.data?.length || 0) > 0 ? 'primary' : 'default'} />
+        <ReplenishButton type={minSt.perlu.length > 0 ? 'primary' : 'default'} onDone={minSt.reload} />
       </div>
       <div className="card" style={{ padding: 0 }}>
         <Table<any>
@@ -129,7 +134,9 @@ export function TransferList({ kind }: { kind: 'incoming' | 'outgoing' }) {
     late: qs.late,
     from: qs.from,
     to: qs.to,
-    state: qs.tab === 'open' ? 'draft,waiting,assigned' : qs.tab === 'done' ? 'done' : undefined,
+    state:
+      qs.tab === 'open' ? 'draft,waiting,assigned' : ['done', 'shipped', 'proof'].includes(qs.tab) ? 'done' : undefined,
+    receipt: qs.tab === 'shipped' ? 'shipped' : qs.tab === 'proof' ? 'pending_proof' : undefined,
     sort: 'date',
   });
   const nav = useNavigate();
@@ -155,8 +162,14 @@ export function TransferList({ kind }: { kind: 'incoming' | 'outgoing' }) {
           value={qs.tab}
           onChange={(e) => set({ tab: e.target.value })}
           options={[
-            { value: 'open', label: 'Belum selesai' },
-            { value: 'done', label: 'Selesai' },
+            { value: 'open', label: kind === 'outgoing' ? 'Belum dikirim' : 'Belum selesai' },
+            ...(kind === 'outgoing'
+              ? [
+                  { value: 'shipped', label: 'Dalam pengiriman' },
+                  { value: 'proof', label: 'Bukti belum lengkap' },
+                ]
+              : []),
+            { value: 'done', label: kind === 'outgoing' ? 'Sudah dikirim' : 'Selesai' },
             { value: 'all', label: 'Semua' },
           ]}
         />
@@ -193,7 +206,7 @@ export function TransferList({ kind }: { kind: 'incoming' | 'outgoing' }) {
             list.data,
             qs.group,
             qs.group === 'state'
-              ? (r) => LABEL.tr[r.state]
+              ? (r) => r.stateLabel || LABEL.tr[r.state]
               : qs.group === 'date'
                 ? (r) => String(r.scheduledDate || '-')
                 : undefined,
@@ -237,8 +250,20 @@ export function TransferList({ kind }: { kind: 'incoming' | 'outgoing' }) {
                   </span>
                 ),
               },
-              { title: 'Selesai', dataIndex: 'dateDone', render: tgl },
-              { title: 'Status', dataIndex: 'state', render: (v: any) => <Pill v={v} kind="tr" /> },
+              { title: kind === 'outgoing' ? 'Keluar / selesai' : 'Selesai', dataIndex: 'dateDone', render: tgl },
+              {
+                title: 'Status',
+                dataIndex: 'state',
+                render: (v: any, r: any) =>
+                  v === 'done' && r.mtppReceiptState && r.mtppReceiptState !== 'received' ? (
+                    <Pill v={r.proofOverdue ? 'gagal' : r.mtppReceiptState === 'shipped' ? 'diproses' : 'waiting'}>
+                      {r.stateLabel}
+                      {r.proofOverdue ? ' · terlambat' : ''}
+                    </Pill>
+                  ) : (
+                    <Pill v={v}>{v === 'done' && kind === 'outgoing' ? 'Diterima' : r.stateLabel}</Pill>
+                  ),
+              },
             ],
             [],
           )}
@@ -313,6 +338,7 @@ export function TransferDetail() {
   const [t, setT] = useState<any>(null);
   const [dirty, setDirty] = useState(false);
   const [rk, setRk] = useState(0);
+  const [recvOpen, setRecvOpen] = useState(false);
   useEffect(() => {
     if (doc.data) {
       setT(JSON.parse(JSON.stringify(doc.data)));
@@ -329,36 +355,60 @@ export function TransferDetail() {
   const body = () => ({
     scheduledDate: t.scheduledDate,
     note: t.note,
+    driver: t.mtppDriver || '',
+    vehicle: t.mtppVehicle || '',
     moves: t.moves.map((m: any) => ({ id: m.id, quantity: m.quantity })),
   });
   const save = async () => {
     if (await run(api.patch(`/transfers/${id}`, body()), 'Perubahan disimpan')) reload();
   };
   const act = async (p: string, msg: string, b?: any) => {
-    if (dirty && p !== 'validate') await run(api.patch(`/transfers/${id}`, body()));
+    // validasi: qty dikirim bersama validasi (tidak disimpan dulu), data kepala (sopir, kendaraan, catatan) disimpan
+    if (dirty) {
+      const { moves, ...head } = body();
+      if ((await run(api.patch(`/transfers/${id}`, p === 'validate' ? head : { ...head, moves }))) === undefined)
+        return;
+    }
     if ((await run(api.post(`/transfers/${id}/${p}`, b || {}), msg)) !== undefined) reload();
   };
   const incoming = t.kind === 'incoming';
+  const outGudang = t.kind === 'outgoing' && !t.dropship;
   const partial = t.moves.some((m: any) => Number(m.quantity) < Number(m.productUomQty));
+  // penerimaan barang: Validasi. Surat jalan gudang: Kirim (barang keluar) lalu Konfirmasi Diterima.
+  // Dropship: langsung Konfirmasi Diterima (No. SJ principal dan bukti terima).
   const validate = () =>
     Modal.confirm({
-      title: incoming
-        ? 'Validasi penerimaan barang?'
-        : t.dropship
-          ? 'Konfirmasi barang dropship diterima pelanggan?'
-          : 'Validasi surat jalan?',
-      content: partial
-        ? 'Kuantitas kurang dari pesanan; sisanya dibuat sebagai dokumen susulan.'
-        : incoming
-          ? 'Stok fisik gudang bertambah.'
-          : t.dropship
-            ? 'Stok gudang tidak berubah.'
-            : 'Stok fisik gudang berkurang.',
-      okText: 'Validasi',
+      title: incoming ? 'Validasi penerimaan barang?' : 'Kirim barang sekarang?',
+      content: (
+        <>
+          {partial
+            ? 'Kuantitas kurang dari pesanan; sisanya dibuat sebagai dokumen susulan. '
+            : incoming
+              ? 'Stok fisik gudang bertambah. '
+              : 'Stok fisik gudang berkurang dan status menjadi Dalam Pengiriman. '}
+          {!incoming && 'Setelah barang sampai, konfirmasi diterima dengan nama penerima dan bukti terima.'}
+        </>
+      ),
+      okText: incoming ? 'Validasi' : 'Kirim',
       cancelText: 'Batal',
       onOk: () =>
-        act('validate', 'Dokumen divalidasi', { moves: t.moves.map((m: any) => ({ id: m.id, quantity: m.quantity })) }),
+        act('validate', incoming ? 'Penerimaan divalidasi' : 'Barang dikirim, status Dalam Pengiriman', {
+          moves: t.moves.map((m: any) => ({ id: m.id, quantity: m.quantity })),
+        }),
     });
+  const canRecv = can('gudang', 'write');
+  const awaitingReceipt = t.kind === 'outgoing' && t.state === 'done' && t.mtppReceiptState === 'shipped';
+  const pendingProof = t.kind === 'outgoing' && t.state === 'done' && t.mtppReceiptState === 'pending_proof';
+  const statusValue =
+    t.state === 'cancel'
+      ? 'draft'
+      : t.kind === 'outgoing' && t.state === 'done'
+        ? t.mtppReceiptState === 'shipped'
+          ? 'shipped'
+          : t.mtppReceiptState === 'pending_proof'
+            ? 'pending_proof'
+            : 'done'
+        : t.state;
   const title = incoming ? 'Penerimaan Barang' : 'Surat Jalan';
   return (
     <>
@@ -384,9 +434,24 @@ export function TransferDetail() {
             Siap Kirim
           </Button>
         )}
-        {w && (
+        {w && !t.dropship && (
           <Button type={dirty ? 'default' : 'primary'} onClick={validate} disabled={!!t.paymentBlock}>
-            Validasi
+            {incoming ? 'Validasi' : 'Kirim (barang keluar)'}
+          </Button>
+        )}
+        {w && t.dropship && (
+          <Button type="primary" onClick={() => setRecvOpen(true)} disabled={!!t.paymentBlock}>
+            Konfirmasi Diterima Pelanggan
+          </Button>
+        )}
+        {canRecv && awaitingReceipt && (
+          <Button type="primary" onClick={() => setRecvOpen(true)}>
+            Konfirmasi Diterima
+          </Button>
+        )}
+        {canRecv && pendingProof && (
+          <Button type="primary" onClick={() => setRecvOpen(true)}>
+            Lengkapi Bukti Terima
           </Button>
         )}
         <Button icon={<PrinterOutlined />} onClick={() => openFile(`/transfers/${id}/pdf`)}>
@@ -409,18 +474,26 @@ export function TransferDetail() {
         )}
         <span className="spacer" />
         <StatusBar
-          value={t.state === 'cancel' ? 'draft' : t.state}
+          value={statusValue}
           steps={
-            incoming || t.dropship
+            incoming
               ? [
                   { key: 'waiting', label: 'Menunggu' },
                   { key: 'done', label: 'Selesai' },
                 ]
-              : [
-                  { key: 'draft', label: 'Draf' },
-                  { key: 'assigned', label: 'Siap Kirim' },
-                  { key: 'done', label: 'Selesai' },
-                ]
+              : t.dropship
+                ? [
+                    { key: 'waiting', label: 'Menunggu kiriman principal' },
+                    ...(statusValue === 'pending_proof' ? [{ key: 'pending_proof', label: 'Bukti menyusul' }] : []),
+                    { key: 'done', label: 'Diterima pelanggan' },
+                  ]
+                : [
+                    { key: 'draft', label: 'Draf' },
+                    { key: 'assigned', label: 'Siap Kirim' },
+                    { key: 'shipped', label: 'Dalam Pengiriman' },
+                    ...(statusValue === 'pending_proof' ? [{ key: 'pending_proof', label: 'Bukti menyusul' }] : []),
+                    { key: 'done', label: 'Diterima' },
+                  ]
           }
         />
       </div>
@@ -449,6 +522,37 @@ export function TransferDetail() {
         ]}
       />
       {t.paymentBlock && <Alert type="warning" showIcon style={{ marginBottom: 16 }} message={t.paymentBlock} />}
+      {awaitingReceipt && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Barang sudah keluar gudang dan sedang dalam pengiriman."
+          description="Setelah sampai, klik Konfirmasi Diterima: isi nama penerima dan tanggal, lalu unggah lembar 1 yang ditandatangani (atau pilih bukti menyusul). Barang yang ditolak dicatat di sana dan kembali ke stok."
+        />
+      )}
+      {t.dropship && open && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Barang dikirim langsung oleh principal ke pelanggan, dengan surat jalan principal."
+          description="Surat jalan MTPP ini menjadi dokumen ke pelanggan dan dasar invoice. Setelah barang sampai, klik Konfirmasi Diterima Pelanggan dan catat No. SJ principal serta bukti terimanya."
+        />
+      )}
+      {pendingProof && (
+        <Alert
+          type={t.proofOverdue ? 'error' : 'warning'}
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={
+            t.proofOverdue
+              ? `Bukti terima terlambat: batas ${tgl(t.proofDue)} sudah lewat`
+              : `Diterima, bukti terima menyusul paling lambat ${tgl(t.proofDue)}`
+          }
+          description={`${t.proofModeLabel || ''}${t.mtppProofNote ? ': ' + t.mtppProofNote : ''}. Unggah buktinya lewat Lengkapi Bukti Terima.`}
+        />
+      )}
       <div className="card">
         <Descriptions column={{ xs: 1, md: 3 }} size="small">
           <Descriptions.Item label={incoming ? 'Principal' : 'Dikirim kepada'}>
@@ -479,7 +583,49 @@ export function TransferDetail() {
               }}
             />
           </Descriptions.Item>
-          <Descriptions.Item label="Selesai">{tglJam(t.dateDone)}</Descriptions.Item>
+          <Descriptions.Item label={t.kind === 'outgoing' && !t.dropship ? 'Barang keluar' : 'Selesai'}>
+            {tglJam(t.dateDone)}
+          </Descriptions.Item>
+          {outGudang && (
+            <>
+              <Descriptions.Item label="Sopir">
+                <Input
+                  size="small"
+                  disabled={!w}
+                  maxLength={80}
+                  placeholder="nama sopir"
+                  value={t.mtppDriver || ''}
+                  onChange={(e) => {
+                    setT({ ...t, mtppDriver: e.target.value });
+                    setDirty(true);
+                  }}
+                />
+              </Descriptions.Item>
+              <Descriptions.Item label="Kendaraan / No. polisi">
+                <Input
+                  size="small"
+                  disabled={!w}
+                  maxLength={40}
+                  placeholder="mis. L 1234 AB"
+                  value={t.mtppVehicle || ''}
+                  onChange={(e) => {
+                    setT({ ...t, mtppVehicle: e.target.value });
+                    setDirty(true);
+                  }}
+                />
+              </Descriptions.Item>
+            </>
+          )}
+          {t.dropship && <Descriptions.Item label="No. SJ principal">{t.mtppSupplierRef || '-'}</Descriptions.Item>}
+          {t.mtppReceivedBy && (
+            <>
+              <Descriptions.Item label="Diterima oleh">{t.mtppReceivedBy}</Descriptions.Item>
+              <Descriptions.Item label="Tanggal diterima">{tgl(t.mtppReceivedDate)}</Descriptions.Item>
+              <Descriptions.Item label="Bukti terima">
+                {t.mtppReceiptState === 'received' ? 'Ada (lihat Lampiran)' : t.proofModeLabel}
+              </Descriptions.Item>
+            </>
+          )}
           {!incoming && !t.dropship && (
             <Descriptions.Item label="Gudang asal">
               {(wh.data || []).find((x) => x.id === t.pickingType?.warehouseId)?.name || '-'}
@@ -566,22 +712,127 @@ export function TransferDetail() {
           />
         </div>
       </div>
+      {t.mtppProofNote && (
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="muted">Catatan penerimaan</div>
+          {t.mtppProofNote}
+        </div>
+      )}
       <Chatter model="stock_transfers" id={+id!} name={t.name} reloadKey={rk} />
+      {recvOpen && (
+        <ReceiveModal
+          t={t}
+          onClose={(ok) => {
+            setRecvOpen(false);
+            if (ok) reload();
+          }}
+        />
+      )}
     </>
   );
 }
 
+const MIN_STATUS: Record<string, { label: string; pill: string }> = {
+  aman: { label: 'Aman', pill: 'aman' },
+  dipesan: { label: 'Sudah dipesan', pill: 'diproses' },
+  perlu: { label: 'Perlu dipesan', pill: 'kurang' },
+  tidak_bisa: { label: 'Tidak bisa dipesan', pill: 'waiting' },
+};
+
 export function StockRules() {
+  const can = useCan();
+  const m = useMinStatus();
+  const order = ['perlu', 'tidak_bisa', 'dipesan', 'aman'];
+  const rows = [...m.rows].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
   return (
     <>
       <PageHead
         title="Stok Minimum"
-        sub="Produk dengan stok bebas di bawah batas minimum ditandai stok rendah dan muncul sebagai pemberitahuan di lonceng dan beranda."
+        sub="Batas minimum per produk dan gudang. Stok bebas di bawah batas ditandai stok rendah di lonceng, Beranda, dan halaman Stok."
       />
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 16 }}
+        message="Cara kerja stok minimum"
+        description={
+          <ol style={{ margin: 0, paddingLeft: 18 }}>
+            <li>Admin atau Operasional mengatur batas minimum per produk dan gudang di daftar aturan di bawah.</li>
+            <li>
+              Bila stok bebas (stok fisik dikurangi yang terikat SO) turun di bawah batas, produk ditandai stok rendah.
+              Barang dari PO isi ulang yang belum datang ikut dihitung, jadi produk yang sudah dipesan berstatus "Sudah
+              dipesan".
+            </li>
+            <li>
+              Finance menekan <b>Isi Ulang Stok Minimum</b>. Sistem membuat PO draf per principal sampai 2× batas
+              minimum. Setelah itu PO dikirim, uang muka 30% dibayar ke principal, lalu PO dikonfirmasi. Operasional
+              menerima barangnya di Stok &gt; Penerimaan Barang.
+            </li>
+          </ol>
+        }
+      />
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="toolbar" style={{ marginTop: 0 }}>
+          <h3 className="card-title" style={{ margin: 0 }}>
+            Status stok minimum{m.rows.length ? `: ${minStatusText(m) || 'semua aman'}` : ''}
+          </h3>
+          <span className="spacer" />
+          {can('pengadaan', 'create') ? (
+            <ReplenishButton type={m.perlu.length ? 'primary' : 'default'} onDone={m.reload} />
+          ) : (
+            <span className="muted">
+              Pemesanan ke principal dilakukan Finance (Pengadaan &gt; Perlu PO Principal &gt; Isi Ulang Stok Minimum).
+            </span>
+          )}
+        </div>
+        <Table<any>
+          size="small"
+          rowKey={(r) => `${r.productId}-${r.warehouseId}`}
+          loading={m.loading}
+          dataSource={rows}
+          pagination={{ pageSize: 20, hideOnSinglePage: true }}
+          locale={{ emptyText: 'Belum ada aturan stok minimum.' }}
+          columns={[
+            { title: 'Produk', dataIndex: 'product', render: (v, r) => `[${r.code}] ${v}` },
+            { title: 'Gudang', dataIndex: 'warehouse' },
+            { title: 'Minimum', dataIndex: 'minQty', align: 'right', render: qf },
+            {
+              title: 'Stok bebas',
+              dataIndex: 'free',
+              align: 'right',
+              render: (v, r) => <span className={v < r.minQty ? 'loss' : ''}>{qf(v)}</span>,
+            },
+            { title: 'Dalam perjalanan', dataIndex: 'incoming', align: 'right', render: qf },
+            {
+              title: 'Status',
+              dataIndex: 'status',
+              render: (v, r) => (
+                <>
+                  <Pill v={MIN_STATUS[v]?.pill || 'gray'}>{MIN_STATUS[v]?.label || v}</Pill>
+                  {v === 'perlu' && r.orderQty > 0 && <span className="muted"> pesan {qf(r.orderQty)}</span>}
+                  {v === 'tidak_bisa' && <span className="muted"> {r.issue}</span>}
+                  {r.pos?.length > 0 && (
+                    <span className="muted">
+                      {' '}
+                      {r.pos.map((p: any, i: number) => (
+                        <span key={p.id}>
+                          {i > 0 && ', '}
+                          {can('pengadaan') ? <Link to={`/pengadaan/${p.id}`}>{p.name}</Link> : p.name}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </>
+              ),
+            },
+          ]}
+        />
+      </div>
       <Crud
         path="/stock-rules"
         menu="stok"
         archive={false}
+        onChange={m.reload}
         title="aturan stok minimum"
         fields={[
           {
@@ -589,7 +840,12 @@ export function StockRules() {
             label: 'Produk',
             type: 'select',
             required: true,
-            source: { path: '/products', label: (r) => `[${r.code}] ${r.name}` },
+            // termasuk produk yang diarsipkan, supaya aturan lamanya tetap tampil dengan nama produk
+            source: {
+              path: '/products',
+              params: { active: 'all' },
+              label: (r) => `[${r.code}] ${r.name}${r.active === false ? ' (diarsipkan)' : ''}`,
+            },
           },
           {
             key: 'warehouseId',

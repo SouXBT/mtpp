@@ -4,6 +4,7 @@ import { WarningFilled } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/auth';
 import { useFetch } from '../../shared/hooks';
+import { minStatusText, useMinStatus } from '../purchasing/Replenish';
 import { api, errMsg, nf, rp, run, short, tgl } from '../../shared/lib';
 import Chart from '../../shared/Chart';
 import { PageHead, Pill } from '../../shared/ui';
@@ -92,6 +93,7 @@ const cell = (v: any) => {
 
 export function Dashboard() {
   const { data, loading } = useFetch<any>('/dashboard');
+  const minSt = useMinStatus();
   const nav = useNavigate();
   if (loading && !data) return <Spin />;
   const d = data || {};
@@ -108,9 +110,10 @@ export function Dashboard() {
       />
       {d.lowStock > 0 && (
         <div style={{ marginBottom: 14 }}>
-          <Link to="/stok?low=true">
+          <Link to="/stok/minimum">
             <span className="pill red">
               <WarningFilled /> Stok rendah: {d.lowStock} produk
+              {minStatusText(minSt) ? ` (${minStatusText(minSt)})` : ''}
             </span>
           </Link>
         </div>

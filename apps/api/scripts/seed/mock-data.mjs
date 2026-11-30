@@ -42,6 +42,13 @@ async function call(token, method, path, body) {
   return j;
 }
 
+// bukti terima surat jalan diunggah sebagai lampiran dokumen sebelum Konfirmasi Diterima
+function uploadProof(transferId) {
+  const fd = new FormData();
+  fd.append('file', new Blob(['%PDF-1.4 bukti terima contoh'], { type: 'application/pdf' }), 'bukti-terima.pdf');
+  return call(O, 'POST', `/records/stock_transfers/${transferId}/attachments`, fd);
+}
+
 // PO principal wajib uang muka (Pengaturan → Syarat PO, bawaan 30%) sebelum dikonfirmasi
 async function payDp(token, poId) {
   const po = await call(token, 'GET', `/purchase-orders/${poId}`, undefined);
@@ -370,6 +377,12 @@ async function deliver(soId) {
     const d = await call(O, 'GET', `/transfers/${t.id}`);
     await call(O, 'POST', `/transfers/${t.id}/validate`, {
       moves: d.moves.map((m) => ({ id: m.id, quantity: m.productUomQty })),
+    });
+    // diterima pelanggan dengan bukti terima (lembar 1 bertanda tangan)
+    await uploadProof(t.id);
+    await call(O, 'POST', `/transfers/${t.id}/receive`, {
+      receivedBy: 'Penerima di lokasi pelanggan',
+      proofMode: 'upload',
     });
   }
 }

@@ -709,6 +709,27 @@ export function InvoiceDetail({ type }: { type: 'invoice' | 'bill' }) {
             : []),
         ]}
       />
+      {(e.proofMissing || []).length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Bukti terima barang belum ada"
+          description={
+            <>
+              Surat jalan{' '}
+              {e.proofMissing.map((x: any, i: number) => (
+                <span key={x.id}>
+                  {i > 0 && ', '}
+                  <Link to={`/stok/dok/${x.id}`}>{x.name}</Link> (
+                  {x.state === 'shipped' ? 'dalam pengiriman' : 'bukti menyusul'})
+                </span>
+              ))}{' '}
+              belum dikonfirmasi diterima dengan bukti. Lengkapi buktinya sebelum tukar faktur atau penagihan.
+            </>
+          }
+        />
+      )}
       {e.dueState === 'lewat_tenggang' ? (
         <Alert
           type="error"

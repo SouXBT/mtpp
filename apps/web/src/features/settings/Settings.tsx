@@ -620,6 +620,25 @@ export function DocumentSettings() {
                     />
                   </Col>
                   <Col>
+                    <div className="muted">Bukti terima menyusul paling lambat (hari)</div>
+                    <InputNumber
+                      disabled={!w}
+                      min={1}
+                      max={90}
+                      precision={0}
+                      value={col.proofDays ?? 7}
+                      onChange={(v) => setCol({ ...col, proofDays: v ?? 7 })}
+                    />
+                  </Col>
+                  <Col>
+                    <div className="muted">Tahan invoice sampai bukti terima lengkap</div>
+                    <Switch
+                      disabled={!w}
+                      checked={!!col.invoiceNeedsProof}
+                      onChange={(v) => setCol({ ...col, invoiceNeedsProof: v })}
+                    />
+                  </Col>
+                  <Col>
                     <div className="muted">Tahan surat jalan setelah masa tenggang</div>
                     <Switch
                       disabled={!w}

@@ -15,6 +15,7 @@ import {
   Row,
   Select,
   Space,
+  Steps,
   Table,
   Tabs,
   Tag,
@@ -40,6 +41,7 @@ import Chatter from '../../shared/Chatter';
 import { isCreatingPO, useCreatePO } from '../purchasing/createPO';
 import { useCreateDelivery } from '../stock/createDelivery';
 import { nextStepItems, type StepAction } from './nextSteps';
+import { dropshipFlow } from './dropshipFlow';
 
 const TABS = [
   { key: 'quote', label: 'Penawaran', state: 'draft,sent' },
@@ -502,7 +504,16 @@ export function SalesDetail() {
       }
       case 'validate': {
         const t = (o.transfers || []).find(
-          (x: any) => x.code === 'outgoing' && ['draft', 'waiting', 'assigned'].includes(x.state),
+          (x: any) => x.code === 'outgoing' && !x.dropship && ['draft', 'waiting', 'assigned'].includes(x.state),
+        );
+        return t && can('gudang', 'write') ? go(`/stok/dok/${t.id}`, `Buka ${t.name}`) : null;
+      }
+      case 'receive': {
+        const t = (o.transfers || []).find(
+          (x: any) =>
+            x.code === 'outgoing' &&
+            ((x.state === 'done' && ['shipped', 'pending_proof'].includes(x.mtppReceiptState)) ||
+              (x.dropship && ['draft', 'waiting', 'assigned'].includes(x.state))),
         );
         return t && can('gudang', 'write') ? go(`/stok/dok/${t.id}`, `Buka ${t.name}`) : null;
       }
@@ -863,6 +874,37 @@ export function SalesDetail() {
             ))
           }
         />
+      )}
+
+      {!isNew && dropshipFlow(o).length > 0 && (
+        <div className="card" style={{ marginBottom: 16 }} aria-label="Alur dropship">
+          <h3 className="card-title" style={{ marginBottom: 4 }}>
+            Alur dropship
+          </h3>
+          <div className="muted" style={{ marginBottom: 12, fontSize: 13 }}>
+            Barang dikirim principal langsung ke pelanggan dengan surat jalan principal; surat jalan MTPP menjadi
+            dokumen ke pelanggan dan dasar invoice.
+          </div>
+          <Steps
+            size="small"
+            direction="vertical"
+            items={dropshipFlow(o).map((x) => ({
+              status: x.status,
+              title: (
+                <span>
+                  {x.title} <span className="muted">· {x.role}</span>
+                </span>
+              ),
+              description: (
+                <>
+                  {x.doc && <Link to={x.doc.to}>{x.doc.label}</Link>}
+                  {x.doc && x.note && ' · '}
+                  {x.status !== 'finish' && x.note}
+                </>
+              ),
+            }))}
+          />
+        </div>
       )}
 
       {!isNew && steps.length > 0 && (
@@ -1509,9 +1551,11 @@ export function AdvanceModal({ o, onClose }: { o: any; onClose: (ok?: boolean) =
       : !isNewC && dpShort > 0 && dpShort < left
         ? dpShort
         : Math.round(left * 0.3);
-  const [kind, setKind] = useState<'dp' | 'lunas'>(o.mtppDpMode === 'lunas' ? 'lunas' : 'dp');
+  // pelanggan baru yang sudah membayar uang muka: pembayaran berikutnya adalah pelunasan sisa
+  const startLunas = o.mtppDpMode === 'lunas' || (isNewC && Number(o.payment?.amount || 0) > 0);
+  const [kind, setKind] = useState<'dp' | 'lunas'>(startLunas ? 'lunas' : 'dp');
   const [v, setV] = useState<any>({
-    amount: o.mtppDpMode === 'lunas' ? left : firstDp,
+    amount: startLunas ? left : firstDp,
     method: 'BNK',
     date: today(),
     memo: '',
@@ -1561,8 +1605,8 @@ export function AdvanceModal({ o, onClose }: { o: any; onClose: (ok?: boolean) =
           setV({ ...v, amount: e.target.value === 'lunas' ? left : firstDp });
         }}
         options={[
-          { value: 'dp', label: 'Uang muka (DP)' },
-          { value: 'lunas', label: 'Lunasi langsung' },
+          { value: 'dp', label: Number(o.payment?.amount || 0) > 0 ? 'Uang muka tambahan' : 'Uang muka (DP)' },
+          { value: 'lunas', label: Number(o.payment?.amount || 0) > 0 ? 'Lunasi sisa' : 'Lunasi langsung' },
         ]}
       />
       <PaymentFields v={{ ...v, amount }} setV={setV} max={left} lockAmount={kind === 'lunas'} />
