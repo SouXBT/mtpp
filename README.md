@@ -219,6 +219,7 @@ Penawaran, invoice, surat jalan, PO, proforma, dan kuitansi tetap dibuat dari tr
   - uang muka pelanggan minimal (bawaan 30%, sama dengan pengaturan uang muka pelanggan lama) ditagih sebelum PO dropship dikirim, dibayari uang muka, atau dikonfirmasi ke principal, untuk pelanggan lama maupun baru; sampai uang muka masuk, tombol di PO dropship nonaktif dan halaman PO menampilkan kekurangannya;
   - setelah barang sampai, Operasional menekan **Konfirmasi Diterima Pelanggan** dan mencatat No. SJ principal, nama penerima, tanggal, dan bukti terima; pelanggan baru tetap harus lunas lebih dulu;
   - kartu **Alur dropship** di detail SO menunjukkan langkah yang sudah dan belum dijalankan, beserta peran dan dokumennya.
+- **Saldo kas/bank minus:** pembayaran keluar, kas keluar, jurnal manual, atau pembatalan penerimaan yang membuat saldo akun kas atau bank di bawah nol tidak langsung dicatat. Muncul peringatan "Saldo akan minus" dengan saldo dan sisanya, dan transaksi baru dicatat bila pengguna memilih *Tetap lanjutkan* (mis. setoran pelanggan belum dicatat). Uang masuk tidak pernah ditahan.
 - **Surat jalan gudang: Kirim lalu Konfirmasi Diterima.**
   - **Kirim (barang keluar):** stok berkurang dan status menjadi *Dalam Pengiriman*. Sopir dan kendaraan/No. polisi bisa diisi dan tercetak di surat jalan.
   - **Konfirmasi Diterima:** nama penerima, tanggal diterima, qty diterima, dan bukti terima (lembar 1 bertanda tangan, BAST, atau foto) diunggah. Status menjadi *Diterima*.

@@ -103,12 +103,12 @@ export class DashboardService {
           sql`select coalesce(sum(amount_untaxed),0)::float as v from sales_orders where state in ('sale','done') and date_confirm >= ${pm0} and date_confirm < ${m0}`,
         );
         const qs = await this.one(
-          sql`select count(distinct res_id)::int as n from email_logs where model = 'sales_orders' and (document_name like 'PN/%' or document_name like 'SO/%') and sent_at >= ${m0}::date`,
+          sql`select count(distinct res_id)::int as n from email_logs where model = 'sales_orders' and (document_name like 'PN/%' or document_name like 'SO/%') and (sent_at + interval '7 hours')::date >= ${m0}::date`,
         );
         const qw = await this.one(sql`select count(*)::int as n from sales_orders where state = 'sent'`);
         const wk = addDays(t, -((new Date(t + 'T00:00:00Z').getUTCDay() + 6) % 7));
         const dl = await this
-          .one(sql`select count(*) filter (where tr.state = 'done' and tr.date_done::date >= ${wk})::int as done,
+          .one(sql`select count(*) filter (where tr.state = 'done' and (tr.date_done + interval '7 hours')::date >= ${wk}::date)::int as done,
             count(*) filter (where tr.state not in ('done','cancel') and tr.scheduled_date < ${t})::int as late
           from stock_transfers tr join transfer_types tt on tt.id = tr.picking_type_id where tt.code in ('outgoing','dropship')`);
         const mg = await this.one(

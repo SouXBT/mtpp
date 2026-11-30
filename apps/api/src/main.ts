@@ -54,6 +54,12 @@ async function bootstrap() {
   const { AppErrorFilter } = await import('./shared/error.filter');
   app.useGlobalFilters(new AppErrorFilter());
   app.setGlobalPrefix('api');
+  const { overdraft, OVERDRAFT_HEADER } = await import('./shared/overdraft');
+  // peringatan saldo kas/bank minus yang sudah dikonfirmasi pengguna (lihat shared/overdraft.ts)
+  app.use((req: any, _res: any, next: () => void) => {
+    if (String(req.headers[OVERDRAFT_HEADER] || '') === '1') overdraft.run(true, next);
+    else next();
+  });
   const { clock, mockDateEnabled } = await import('./shared/clock');
   if (mockDateEnabled()) {
     log.warn('MOCK_DATE_HEADER aktif: header x-mock-date mengganti tanggal transaksi (hanya untuk data contoh)');

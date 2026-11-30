@@ -1,8 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { negativeConfirmed } from '../../shared/overdraft';
 import { DB, Db } from '../../db/db.module';
 import { NumberingService } from '../../shared/numbering.service';
 import { SettingsService } from '../../shared/settings.service';
-import { fail, must, round2, today } from '../../shared/util';
+import { fail, must, round2, rupiah, today } from '../../shared/util';
 import { lockRow } from '../../shared/lock';
 
 export interface JLine {
@@ -97,6 +99,33 @@ export class JournalService {
     }
   }
 
+  // Saldo kas atau bank tidak boleh menjadi minus tanpa konfirmasi pengguna (temuan 10, 30 Nov 2026)
+  private async assertCashFloor(tx: any, lines: { accountId: number; debit: number; credit: number }[]) {
+    if (negativeConfirmed()) return;
+    for (const key of ['cash', 'bank']) {
+      const id = await this.map(key, tx);
+      const out = round2(
+        lines.filter((l) => l.accountId === id).reduce((a, l) => a + Number(l.credit) - Number(l.debit), 0),
+      );
+      if (out <= 0.005) continue;
+      const [r]: any[] = await tx.$queryRaw(
+        Prisma.sql`select coalesce(sum(l.debit - l.credit), 0)::float as b from journal_entry_lines l join journal_entries e on e.id = l.move_id where l.account_id = ${id} and e.state = 'posted'`,
+      );
+      const bal = round2(Number(r?.b || 0));
+      const after = round2(bal - out);
+      if (after < -0.005) {
+        const a = await tx.accounts.findFirst({ where: { id } });
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'SALDO_MINUS',
+          message: `Saldo ${a?.name || (key === 'cash' ? 'kas' : 'bank')} akan minus: saldo ${rupiah(bal)}, keluar ${rupiah(out)}, sisa ${rupiah(after)}. Periksa dulu apakah ada uang masuk yang belum dicatat.`,
+          balance: bal,
+          after,
+        });
+      }
+    }
+  }
+
   async create(tx: any, j: JIn) {
     const date = j.date || today();
     // jurnal hanya bertanggal hari (YYYY-MM-DD), supaya tanggal kunci periode dan nomor bulan selalu sesuai
@@ -135,6 +164,7 @@ export class JournalService {
     if (j.post && !lines.length) fail('Jurnal belum memiliki baris');
     if (j.post && (j.moveType || 'entry') === 'entry' && dr <= 0) fail('Jurnal bernilai nol tidak dapat diposting');
     await this.checkLines(tx, lines, !!j.opening);
+    if (j.post) await this.assertCashFloor(tx, lines);
     const name = await this.numbering.next(tx, jr.code, date);
     const am = j.amounts || { untaxed: dr, tax: 0, total: dr };
     const e = await tx.journalEntries.create({
@@ -176,15 +206,14 @@ export class JournalService {
     if (!lines.length) fail('Jurnal belum memiliki baris');
     if (Math.abs(dr - cr) > 0.009) fail(`Jurnal tidak seimbang (debit ${dr}, kredit ${cr})`);
     if (e?.moveType === 'entry' && dr <= 0) fail('Jurnal bernilai nol tidak dapat diposting');
-    await this.checkLines(
-      tx,
-      lines.map((l: any) => ({
-        accountId: l.accountId,
-        debit: Number(l.debit),
-        credit: Number(l.credit),
-        partnerId: l.partnerId,
-      })),
-    );
+    const plain = lines.map((l: any) => ({
+      accountId: l.accountId,
+      debit: Number(l.debit),
+      credit: Number(l.credit),
+      partnerId: l.partnerId,
+    }));
+    await this.checkLines(tx, plain);
+    await this.assertCashFloor(tx, plain);
     return lines;
   }
 

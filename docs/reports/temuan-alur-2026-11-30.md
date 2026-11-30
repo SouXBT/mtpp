@@ -13,7 +13,7 @@ Sumber: pengujian pemilik di stack redesign (:8081, branch `feat/ui-redesign`), 
 | 7 | Tanggal invoice bisa lebih awal dari tanggal barang dikirim. | invoice dari SO (`billing.service.ts`). | Dikerjakan: tanggal invoice ≥ tanggal surat jalan terakhir yang ditagih. |
 | 8 | SO yang barangnya sudah terkirim penuh tidak diingatkan untuk ditagih. Di :8081 ada 7 SO masih "siap ditagih", termasuk SO/0024 yang sudah lunas. | SQL :8081. | Dikerjakan: kartu "Siap Ditagih" di Beranda Finance. |
 | 9 | Admin bisa menyetujui jadwal cicilan yang diajukannya sendiri (tanpa pemeriksaan empat mata). | Uji N6. | Menunggu keputusan pemilik. |
-| 10 | Pembayaran bank tidak dicek terhadap saldo, sehingga saldo bisa minus. | Uji di stack tanpa saldo awal. | Menunggu keputusan pemilik. |
+| 10 | Pembayaran bank tidak dicek terhadap saldo, sehingga saldo bisa minus. | Uji di stack tanpa saldo awal. | Dikerjakan (1 Des 2026): transaksi yang membuat saldo kas/bank minus memunculkan peringatan dan baru dicatat setelah dikonfirmasi. |
 | 11 | SO yang dibatalkan untuk mengubah baris membuat DP hangus, dan SO itu tidak bisa dikembalikan ke Draf. | `forfeitAdvances` (`sales.service.ts`). | Menunggu keputusan: hangus, dipindah ke SO salinan, atau dikembalikan. |
 | 12 | Catatan lama: laba-rugi persediaan periodik, kode akun masih bisa diubah, teks PO "Sisa utang Rp 0" setelah DP, kolom catatan di Atur Cicilan. | Putaran uji sebelumnya. | Tercatat. |
 | 13 | Halaman Stok Minimum menampilkan angka (mis. "3", "4", "7") sebagai nama produk untuk aturan milik produk yang sudah diarsipkan. | Ditemukan saat uji tampilan di stack uji. | Dikerjakan: nama produk tetap tampil, ditandai "(diarsipkan)". |

@@ -1,7 +1,7 @@
 import axios from 'axios';
 import dayjs from 'dayjs';
 import 'dayjs/locale/id';
-import { message } from 'antd';
+import { Modal, message } from 'antd';
 
 dayjs.locale('id');
 
@@ -25,12 +25,34 @@ api.interceptors.request.use((c) => {
   if (t) c.headers.Authorization = `Bearer ${t}`;
   return c;
 });
+// Saldo kas/bank akan minus (kode SALDO_MINUS dari server): tanyakan dulu, lalu kirim ulang permintaan yang sama
+// dengan konfirmasi. Berlaku untuk semua pembayaran keluar, kas keluar, jurnal manual, dan pembatalan pembayaran.
+const OVERDRAFT_HEADER = 'x-confirm-negative-balance';
+const confirmOverdraft = (text: string) =>
+  new Promise<boolean>((resolve) =>
+    Modal.confirm({
+      title: 'Saldo akan minus',
+      content: text,
+      okText: 'Tetap lanjutkan',
+      okButtonProps: { danger: true },
+      cancelText: 'Batal',
+      onOk: () => resolve(true),
+      onCancel: () => resolve(false),
+    }),
+  );
 api.interceptors.response.use(
   (r) => r,
-  (e) => {
+  async (e) => {
     if (e.response?.status === 401 && !String(e.config?.url).includes('/auth/login')) {
       setToken('');
       if (location.pathname !== '/login') location.href = '/login';
+    }
+    if (e.response?.data?.code === 'SALDO_MINUS' && e.config && !e.config.headers?.[OVERDRAFT_HEADER]) {
+      if (await confirmOverdraft(String(e.response.data.message))) {
+        e.config.headers[OVERDRAFT_HEADER] = '1';
+        return api.request(e.config);
+      }
+      e.overdraftCancelled = true;
     }
     return Promise.reject(e);
   },
@@ -40,7 +62,8 @@ export const errMsg = (e: any) => {
   const m = e?.response?.data?.message;
   return Array.isArray(m) ? m.join(', ') : m || e?.message || 'Terjadi kesalahan';
 };
-export const showErr = (e: any) => message.error(errMsg(e));
+export const showErr = (e: any) =>
+  e?.overdraftCancelled ? message.info('Dibatalkan: saldo tidak jadi dibuat minus') : message.error(errMsg(e));
 
 // panggilan dengan pesan sukses/gagal standar
 export async function run(p: Promise<{ data: any }>, ok?: string): Promise<any> {

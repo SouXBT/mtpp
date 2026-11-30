@@ -31,7 +31,8 @@ const withProof = (method, path, body) => {
 let MOCK = null;
 async function call(token, method, path, body, raw = false) {
   body = withProof(method, path, body);
-  const headers = { Authorization: `Bearer ${token}` };
+  // tes alur tanpa saldo awal bank: peringatan saldo minus dianggap sudah dikonfirmasi (diuji di edge-flow)
+  const headers = { Authorization: `Bearer ${token}`, 'x-confirm-negative-balance': '1' };
   if (MOCK) headers['x-mock-date'] = MOCK;
   let payload;
   if (body instanceof FormData) payload = body;

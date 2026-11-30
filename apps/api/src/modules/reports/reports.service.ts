@@ -446,10 +446,10 @@ export class ReportsService {
       }
       case 'pengiriman': {
         const rows = await this
-          .q(sql`select tr.id, tr.name, so.name as so, p.name as customer, tr.scheduled_date as planned, tr.date_done::date::text as done, tr.state, tt.code as type,
+          .q(sql`select tr.id, tr.name, so.name as so, p.name as customer, tr.scheduled_date as planned, (tr.date_done + interval '7 hours')::date::text as done, tr.state, tt.code as type,
             (select coalesce(sum(m.quantity),0) from stock_moves m where m.picking_id = tr.id)::float as qty
           from stock_transfers tr join transfer_types tt on tt.id = tr.picking_type_id left join sales_orders so on so.id = tr.sale_id left join partners p on p.id = tr.partner_id
-          where tt.code in ('outgoing','dropship') and tr.state = 'done' and tr.date_done::date between ${from} and ${to} order by tr.date_done`);
+          where tt.code in ('outgoing','dropship') and tr.state = 'done' and (tr.date_done + interval '7 hours')::date between ${from}::date and ${to}::date order by tr.date_done`);
         rows.forEach((r) => {
           r.state = TR_STATE[r.state];
           r.type = r.type === 'dropship' ? 'dropship' : 'gudang';

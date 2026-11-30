@@ -27,9 +27,12 @@ const withProof = (method, path, body) => {
   return fd;
 };
 
+// tes alur tanpa saldo awal bank: peringatan saldo minus dianggap sudah dikonfirmasi, kecuali tes saldo minus sendiri
+let CONFIRM_NEG = true;
 async function call(token, method, path, body, raw = false) {
   body = withProof(method, path, body);
   const headers = { Authorization: `Bearer ${token}` };
+  if (CONFIRM_NEG) headers['x-confirm-negative-balance'] = '1';
   let payload;
   if (body instanceof FormData) payload = body;
   else if (body !== undefined) {
@@ -1690,6 +1693,78 @@ await test('Status stok minimum: perlu dipesan, sudah dipesan, aman', async () =
   await call(F, 'POST', `/purchase-orders/${s2.pos[0].id}/confirm`);
   await receiveAll(s2.pos[0].id);
   check((await st()).status === 'aman', 'barang diterima: aman');
+});
+
+await test('Saldo kas/bank minus: ditolak tanpa konfirmasi, diterima setelah dikonfirmasi', async () => {
+  const beban = (await call(F, 'GET', '/accounts')).find((a) => a.code === '6-9000');
+  const bal0 = await call(F, 'GET', '/cash/balance');
+  const amt = Math.round(Math.max(bal0.cash, 0) + 1000000);
+  CONFIRM_NEG = false;
+  try {
+    await rejected(
+      call(F, 'POST', '/cash', { type: 'out', accountId: beban.id, amount: amt, memo: 'uji saldo minus' }),
+      400,
+      /akan minus/,
+      'kas keluar melebihi saldo ditolak tanpa konfirmasi',
+    );
+    check((await call(F, 'GET', '/cash/balance')).cash === bal0.cash, 'saldo kas tidak berubah setelah ditolak');
+  } finally {
+    CONFIRM_NEG = true;
+  }
+  const out = await call(F, 'POST', '/cash', {
+    type: 'out',
+    accountId: beban.id,
+    amount: amt,
+    memo: 'uji saldo minus',
+  });
+  const bal1 = await call(F, 'GET', '/cash/balance');
+  check(
+    Math.abs(bal1.cash - (bal0.cash - amt)) < 0.01 && bal1.cash < 0,
+    'setelah dikonfirmasi: kas keluar tercatat, saldo minus',
+  );
+  // pembayaran ke principal lewat kas saat saldo kas minus
+  const p = await newProduct();
+  const q = await quote(regular, [line(p, 1)]);
+  await confirm(q);
+  const [po] = await call(F, 'POST', `/purchase-orders/from-sale/${q.id}`);
+  const d = await call(F, 'GET', `/purchase-orders/${po.id}`);
+  CONFIRM_NEG = false;
+  try {
+    await rejected(
+      call(F, 'POST', '/payments', { purchaseId: po.id, amount: d.dp.due, kind: 'dp', method: 'KAS' }),
+      400,
+      /akan minus/,
+      'uang muka principal lewat kas yang minus ditolak tanpa konfirmasi',
+    );
+    // uang masuk tidak pernah ditahan
+    const inn = await call(F, 'POST', '/cash', {
+      type: 'in',
+      accountId: beban.id,
+      amount: 1000,
+      memo: 'uji kas masuk',
+    });
+    check(!!inn?.id, 'kas masuk tetap diterima walau saldo minus');
+    await call(F, 'POST', `/journal-entries/${inn.id}/reverse`, {}).then(
+      () => check(false, 'membalik kas masuk saat saldo minus seharusnya minta konfirmasi'),
+      (e) =>
+        check(
+          e.status === 400 && /akan minus/.test(e.msg),
+          `membalik kas masuk membuat saldo turun: minta konfirmasi → ${e.msg}`,
+        ),
+    );
+  } finally {
+    CONFIRM_NEG = true;
+  }
+  const dp = await call(F, 'POST', '/payments', { purchaseId: po.id, amount: d.dp.due, kind: 'dp', method: 'KAS' });
+  check(!!dp?.id, 'setelah dikonfirmasi: uang muka principal tercatat');
+  // bersihkan: batalkan uang muka (uang kembali) dan balik kas keluar uji
+  await call(F, 'POST', `/payments/${dp.id}/cancel`, {});
+  await call(F, 'POST', `/journal-entries/${out.id}/reverse`, {});
+  const bal2 = await call(F, 'GET', '/cash/balance');
+  check(
+    Math.abs(bal2.cash - (bal0.cash + 1000)) < 0.01,
+    'setelah dibersihkan saldo kas kembali (ditambah kas masuk uji)',
+  );
 });
 
 console.log(`\nRingkasan edge-flow: ${passed} lulus, ${failed} gagal`);

@@ -10,7 +10,7 @@ const cek = (ok, m) => {
 const call = async (t, method, path, body) => {
   const r = await fetch(API + path, {
     method,
-    headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json', 'x-confirm-negative-balance': '1' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await r.text();
