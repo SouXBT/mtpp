@@ -1028,18 +1028,21 @@ await test('T7 batal, draf, konfirmasi ulang: nomor SO sama', async () => {
 
 await test('T7 konfirmasi membawa PO Pelanggan dan tanggal kirim', async () => {
   const p = await newProduct();
-  const q = await quote(regular, [line(p, 1)], { clientOrderRef: 'PO-LAMA', commitmentDate: '2026-12-01' });
+  // tanggal relatif terhadap hari ini (WIB), karena rencana kirim tidak boleh sebelum tanggal penawaran
+  const day = (n) => new Date(Date.now() + 7 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+  const [d1, d2, d15] = [day(10), day(11), day(24)];
+  const q = await quote(regular, [line(p, 1)], { clientOrderRef: 'PO-LAMA', commitmentDate: d1 });
   const a = await call(S, 'POST', `/sales-orders/${q.id}/confirm`, {
     clientOrderRef: 'PO-BARU',
-    commitmentDate: '2026-12-15',
+    commitmentDate: d15,
   });
-  check(a.clientOrderRef === 'PO-BARU' && a.commitmentDate === '2026-12-15', 'nilai baru tersimpan saat konfirmasi');
-  const r = await quote(regular, [line(p, 1)], { clientOrderRef: 'PO-TETAP', commitmentDate: '2026-12-01' });
+  check(a.clientOrderRef === 'PO-BARU' && a.commitmentDate === d15, 'nilai baru tersimpan saat konfirmasi');
+  const r = await quote(regular, [line(p, 1)], { clientOrderRef: 'PO-TETAP', commitmentDate: d1 });
   const b = await call(S, 'POST', `/sales-orders/${r.id}/confirm`, { clientOrderRef: 'PO-GANTI' });
-  check(b.clientOrderRef === 'PO-GANTI' && b.commitmentDate === '2026-12-01', 'tanggal yang tidak dikirim tetap');
-  const c = await quote(regular, [line(p, 1)], { clientOrderRef: 'PO-TETAP-2', commitmentDate: '2026-12-02' });
+  check(b.clientOrderRef === 'PO-GANTI' && b.commitmentDate === d1, 'tanggal yang tidak dikirim tetap');
+  const c = await quote(regular, [line(p, 1)], { clientOrderRef: 'PO-TETAP-2', commitmentDate: d2 });
   const d = await call(S, 'POST', `/sales-orders/${c.id}/confirm`, {});
-  check(d.clientOrderRef === 'PO-TETAP-2' && d.commitmentDate === '2026-12-02', 'tanpa isian, nilai lama tetap');
+  check(d.clientOrderRef === 'PO-TETAP-2' && d.commitmentDate === d2, 'tanpa isian, nilai lama tetap');
 });
 
 await test('T7 ubah nomor penawaran manual', async () => {
