@@ -9,6 +9,9 @@ const EXTRA = Number(process.env.EXTRA || 3);
 const PASS = 'mtpp12345';
 
 async function call(token, method, path, body) {
+  // surat jalan gudang dan invoice pelanggan dicetak dulu sebelum Kirim/Posting (tanda cetak di server)
+  const pr = method === 'POST' && /^\/(transfers|invoices)\/(\d+)\/(validate|post)$/.exec(path);
+  if (pr) await call(token, 'POST', `/${pr[1]}/${pr[2]}/print`, {});
   const headers = { Authorization: `Bearer ${token}`, 'x-mock-date': D };
   let payload;
   if (method === 'POST' && path === '/payments' && body && !(body instanceof FormData)) {

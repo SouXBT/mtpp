@@ -30,6 +30,9 @@ const withProof = (method, path, body) => {
 // tanggal bisnis simulasi (stack uji, MOCK_DATE_HEADER=true): dipakai untuk mencatat pengiriman bertanggal mundur
 let MOCK = null;
 async function call(token, method, path, body, raw = false) {
+  // surat jalan gudang dan invoice pelanggan dicetak dulu sebelum Kirim/Posting (tanda cetak di server)
+  const pr = method === 'POST' && /^\/(transfers|invoices)\/(\d+)\/(validate|post)$/.exec(path);
+  if (pr) await call(token, 'POST', `/${pr[1]}/${pr[2]}/print`, {});
   body = withProof(method, path, body);
   // tes alur tanpa saldo awal bank: peringatan saldo minus dianggap sudah dikonfirmasi (diuji di edge-flow)
   const headers = { Authorization: `Bearer ${token}`, 'x-confirm-negative-balance': '1' };
@@ -236,13 +239,29 @@ ok(
 );
 s2 = await call(S, 'GET', `/sales-orders/${so2}`);
 ok(s2.creditHold.invoices.length === 0, 'setelah cicilan disetujui, pelanggan tidak lagi lewat tenggang');
-await call(F, 'POST', '/payments', { invoiceId: inv1.id, amount: t1 + 100000, method: 'BNK' });
+// cicilan disetujui: nominal pembayaran = termin berjalan (atau seluruh sisa), bukan nominal sembarang
+await expectFail(
+  call(F, 'POST', '/payments', { invoiceId: inv1.id, amount: t1 + 100000, method: 'BNK' }),
+  400,
+  'pembayaran cicilan di luar nominal termin',
+  /sebesar termin 1/,
+);
+await expectFail(
+  call(F, 'POST', '/payments', { invoiceId: inv1.id, amount: 50000, method: 'BNK' }),
+  400,
+  'pembayaran cicilan kecil sembarang',
+  /sebesar termin 1/,
+);
+await expectFail(
+  call(F, 'POST', `/invoices/${inv1.id}/installments`, { termins: plan }),
+  400,
+  'jadwal cicilan yang sudah disetujui tidak dapat diubah',
+  /sudah disetujui/,
+);
+await call(F, 'POST', '/payments', { invoiceId: inv1.id, amount: t1, method: 'BNK' });
 i1 = await call(F, 'GET', `/invoices/${inv1.id}`);
 const [r1, r2] = i1.installments.rows;
-ok(
-  r1.status === 'lunas' && r2.status === 'sebagian' && near(r2.paid, 100000),
-  'pembayaran dialokasikan: termin 1 lunas, termin 2 sebagian',
-);
+ok(r1.status === 'lunas' && r2.status === 'belum', 'pembayaran sebesar termin 1: termin 1 lunas, termin 2 belum');
 ok(i1.dueState === 'belum_jt' && i1.dueDate === day(30), 'jatuh tempo efektif pindah ke termin 2');
 await call(F, 'POST', `/invoices/${inv1.id}/remind`, {});
 ok(true, 'email pengingat pembayaran (mode simulasi)');
@@ -290,6 +309,31 @@ await expectFail(
   /tanggal pelunasan/,
 );
 await call(F, 'POST', `/sales-orders/${n1.id}/proforma`, { mode: 'persen', percent: 30, settleDate: day(10) });
+// uang muka beku setelah proforma uang muka terbit, dan hanya dalam persen (nominal dihitung sistem)
+await expectFail(
+  call(F, 'POST', `/sales-orders/${n1.id}/proforma`, { mode: 'persen', percent: 50, settleDate: day(10) }),
+  400,
+  'uang muka 30% tidak dapat diubah menjadi 50% setelah proforma terbit',
+  /tidak dapat diubah/,
+);
+await expectFail(
+  call(F, 'POST', `/sales-orders/${n1.id}/proforma`, { mode: 'lunas' }),
+  400,
+  'proforma pelunasan sebelum uang muka dibayar',
+  /setelah uang muka dibayar/,
+);
+await expectFail(
+  call(F, 'POST', `/sales-orders/${n1.id}/proforma`, { mode: 'nominal', amount: 1000, settleDate: day(10) }),
+  400,
+  'uang muka nominal bebas ditolak',
+  /persen/,
+);
+const same = await call(F, 'POST', `/sales-orders/${n1.id}/proforma`, {
+  mode: 'persen',
+  percent: 30,
+  settleDate: day(10),
+});
+ok(near(same.percent, 30), 'proforma uang muka 30% dapat dicetak ulang dengan nilai yang sama');
 const ppdf = await call(F, 'GET', `/sales-orders/${n1.id}/pdf?kind=proforma`, undefined, true);
 ok(ppdf.ok, 'proforma DP 30% dengan tanggal pelunasan');
 const noProof = await fetch(`${API}/payments`, {
@@ -323,8 +367,8 @@ ok(plPdf.ok, 'PDF proforma pelunasan sisa');
 await expectFail(
   call(F, 'POST', `/sales-orders/${n1.id}/proforma`, { mode: 'persen', percent: 80, settleDate: day(10) }),
   400,
-  'proforma uang muka melebihi sisa pembayaran',
-  /melebihi sisa/,
+  'setelah uang muka dibayar persen uang muka tetap tidak dapat diubah',
+  /tidak dapat diubah/,
 );
 await expectFail(
   call(F, 'POST', '/payments', { saleId: n1.id, amount: 1000, kind: 'lunas' }),

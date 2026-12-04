@@ -59,6 +59,11 @@ export class BillingController {
   ) {
     return this.b.supplierRefund(u, id, body);
   }
+  @Post('invoices/:id/print') async print(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    const e = await this.b.get(id);
+    checkPerm(u, e.moveType.startsWith('in_') ? 'pengadaan' : 'penagihan', 'read');
+    return this.b.markPrinted(u, id);
+  }
   @Post('invoices/:id/post') async post(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
     const e = await this.b.get(id);
     checkPerm(u, e.moveType.startsWith('in_') ? 'pengadaan' : 'penagihan', 'write');

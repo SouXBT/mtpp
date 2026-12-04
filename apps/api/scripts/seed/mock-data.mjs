@@ -24,6 +24,9 @@ const withProof = (method, path, body) => {
 };
 
 async function call(token, method, path, body) {
+  // surat jalan gudang dan invoice pelanggan dicetak dulu sebelum Kirim/Posting (tanda cetak di server)
+  const pr = method === 'POST' && /^\/(transfers|invoices)\/(\d+)\/(validate|post)$/.exec(path);
+  if (pr) await call(token, 'POST', `/${pr[1]}/${pr[2]}/print`, {});
   body = withProof(method, path, body);
   const headers = { Authorization: `Bearer ${token}`, ...MOCK };
   let payload;

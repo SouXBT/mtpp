@@ -525,6 +525,13 @@ export function AccountsPage() {
   );
 }
 
+// saldo buku besar dengan arah: D (debit) bila positif, K (kredit) bila negatif
+const saldoDK = (v: any) => {
+  const n = Number(v) || 0;
+  if (Math.abs(n) < 0.005) return '0,00';
+  return `${idr(Math.abs(n))} ${n > 0 ? 'D' : 'K'}`;
+};
+
 export function LedgerPage() {
   const [qs, set] = useQueryState({});
   const accs = useAccounts();
@@ -566,31 +573,78 @@ export function LedgerPage() {
               <b style={{ minWidth: 260 }}>
                 {a.account.code} {a.account.name}
               </b>
-              <span className="muted">Awal {idr(a.opening)}</span>
+              <span className="muted">Awal {saldoDK(a.opening)}</span>
               <span className="muted">Debit {idr(a.debit)}</span>
               <span className="muted">Kredit {idr(a.credit)}</span>
-              <b>Akhir {idr(a.closing)}</b>
+              <b>Akhir {saldoDK(a.closing)}</b>
             </div>
           ),
           children: (
             <Table<any>
               size="small"
+              className="ledger"
+              bordered
               rowKey={(_: any, i?: number) => String(i)}
               pagination={false}
-              dataSource={a.lines}
+              // baris pertama: saldo awal periode; baris ringkasan: total mutasi dan saldo akhir
+              dataSource={[{ opening: true, balance: a.opening }, ...a.lines]}
+              rowClassName={(r: any) => (r.opening ? 'ledger-total' : '')}
               columns={[
-                { title: 'Tanggal', dataIndex: 'date', render: tgl },
+                {
+                  title: 'Tanggal',
+                  dataIndex: 'date',
+                  width: 110,
+                  render: (v, r) => (r.opening ? <b>Saldo awal</b> : tgl(v)),
+                },
                 {
                   title: 'Nomor',
                   dataIndex: 'name',
-                  render: (v, r) => <Link to={`/akuntansi/jurnal/${r.moveId}`}>{v}</Link>,
+                  width: 170,
+                  render: (v, r) => (r.opening ? '' : <Link to={`/akuntansi/jurnal/${r.moveId}`}>{v}</Link>),
                 },
-                { title: 'Partner', dataIndex: 'partner', render: (v) => v || '-' },
-                { title: 'Keterangan', key: 'k', render: (_, r) => r.label || r.ref || '-' },
-                { title: 'Debit', dataIndex: 'debit', align: 'right', render: (v) => (Number(v) ? idr(v) : '') },
-                { title: 'Kredit', dataIndex: 'credit', align: 'right', render: (v) => (Number(v) ? idr(v) : '') },
-                { title: 'Saldo', dataIndex: 'balance', align: 'right', render: (v: any) => idr(v) },
+                { title: 'Partner', dataIndex: 'partner', render: (v, r) => (r.opening ? '' : v || '-') },
+                { title: 'Keterangan', key: 'k', render: (_, r) => (r.opening ? '' : r.label || r.ref || '-') },
+                {
+                  title: 'Debit (Rp)',
+                  dataIndex: 'debit',
+                  align: 'right',
+                  width: 150,
+                  className: 'num',
+                  render: (v) => (Number(v) ? idr(v) : ''),
+                },
+                {
+                  title: 'Kredit (Rp)',
+                  dataIndex: 'credit',
+                  align: 'right',
+                  width: 150,
+                  className: 'num',
+                  render: (v) => (Number(v) ? idr(v) : ''),
+                },
+                {
+                  title: 'Saldo (Rp)',
+                  dataIndex: 'balance',
+                  align: 'right',
+                  width: 170,
+                  className: 'num',
+                  render: (v: any) => saldoDK(v),
+                },
               ]}
+              summary={() => (
+                <Table.Summary.Row className="ledger-total">
+                  <Table.Summary.Cell index={0} colSpan={4}>
+                    <b>Saldo akhir</b>
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={4} align="right" className="num">
+                    <b>{idr(a.debit)}</b>
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={5} align="right" className="num">
+                    <b>{idr(a.credit)}</b>
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={6} align="right" className="num">
+                    <b>{saldoDK(a.closing)}</b>
+                  </Table.Summary.Cell>
+                </Table.Summary.Row>
+              )}
             />
           ),
         }))}

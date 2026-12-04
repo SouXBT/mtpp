@@ -176,6 +176,10 @@ export class BillingService {
       if (Math.abs(Number(cur.amountResidual) - Number(e.amountResidual)) > 0.009)
         fail('Sisa tagihan berubah karena ada pembayaran baru; buka ulang invoice lalu ajukan jadwal lagi');
       const had = await tx.invoiceInstallments.count({ where: { invoiceId: id } });
+      // jadwal yang sudah disetujui beku: nominal dan tanggal termin tidak diubah diam-diam; bila memang perlu diganti,
+      // jadwal dibatalkan dulu (tercatat di riwayat) lalu diajukan dan disetujui ulang
+      if (await tx.invoiceInstallments.count({ where: { invoiceId: id, state: 'approved' } }))
+        fail('Jadwal cicilan sudah disetujui dan tidak dapat diubah; batalkan jadwal dulu bila perlu diganti');
       await tx.invoiceInstallments.deleteMany({ where: { invoiceId: id } });
       await tx.invoiceInstallments.createMany({
         data: termins.map((x, i) => ({
@@ -440,6 +444,19 @@ export class BillingService {
     });
   }
 
+  // Cetak invoice pelanggan: tanda cetak menjadi syarat Posting. Cetak ulang tidak mengubah tanda cetak pertama.
+  async markPrinted(u: AuthUser, id: number) {
+    const e = must(await this.db.journalEntries.findFirst({ where: { id } }), 'Dokumen');
+    if (e.moveType === 'out_invoice' && !e.mtppPrintedDate) {
+      await this.db.journalEntries.updateMany({
+        where: { id, mtppPrintedDate: null },
+        data: { mtppPrintedDate: nowDate() },
+      });
+      await this.chatter.log(MODEL, id, u.id, 'Invoice dicetak', []);
+    }
+    return this.get(id);
+  }
+
   async post(u: AuthUser, id: number) {
     await this.db.$transaction(async (tx) => {
       // dikunci dan dibaca ulang: dua posting bersamaan tidak menambah qty tertagih dua kali
@@ -447,6 +464,8 @@ export class BillingService {
       await lockRow(tx, 'journal_entries', id);
       const e = must(await tx.journalEntries.findFirst({ where: { id: id } }), 'Dokumen');
       if (e.state !== 'draft') fail('Dokumen sudah diposting');
+      // invoice pelanggan dicetak dulu dan diperiksa sebelum diposting (tagihan principal tidak dicetak MTPP)
+      if (e.moveType === 'out_invoice' && !e.mtppPrintedDate) fail('Cetak invoice dulu sebelum diposting');
       const lines = await this.journal.assertBalanced(tx, id);
       await tx.journalEntries.updateMany({
         where: { id: id },
@@ -749,6 +768,20 @@ export class BillingService {
         .filter((x) => x.q > 0);
       if (!lines.length) fail('Belum ada barang diterima yang belum ditagih');
       const date = b.date || today();
+      // tagihan principal tidak boleh bertanggal sebelum PO atau sebelum barang terakhir diterima
+      // (aturan yang sama dengan invoice pelanggan terhadap surat jalan)
+      if (po.dateOrder && date < String(po.dateOrder))
+        fail(`Tanggal tagihan principal tidak boleh sebelum tanggal PO (${tglIndo(String(po.dateOrder))})`);
+      const ins = await tx.stockTransfers.findMany({
+        where: { purchaseId: poId, state: 'done' },
+        select: { dateDone: true },
+      });
+      const lastIn = ins
+        .map((x) => (x.dateDone ? wibDay(x.dateDone) : ''))
+        .sort()
+        .pop();
+      if (lastIn && date < lastIn)
+        fail(`Tanggal tagihan principal tidak boleh sebelum tanggal penerimaan barang terakhir (${tglIndo(lastIn)})`);
       // subtotal per baris dibulatkan dulu, lalu dijumlahkan: sama dengan baris jurnal sehingga tetap seimbang
       const untaxed = round2(lines.reduce((a, x) => a + round2(Number(x.l.priceUnit) * x.q), 0));
       const tax = await this.settings.tax(untaxed);
@@ -886,6 +919,19 @@ export class BillingService {
           fail(`Jumlah melebihi sisa tagihan (${rupiah(inv.amountResidual)})`);
         if (inv.invoiceDate && date < String(inv.invoiceDate))
           fail(`Tanggal pembayaran tidak boleh sebelum tanggal dokumen (${inv.invoiceDate})`);
+        // cicilan disetujui: pembayaran sebesar sisa termin berjalan (tidak boleh nominal kecil sembarang),
+        // atau seluruh sisa tagihan bila pelanggan melunasi sekaligus
+        if (inv.moveType === 'out_invoice') {
+          const plan = await this.installments(inv);
+          const term = plan.state === 'approved' ? plan.rows.find((x: any) => x.open > 0.5) : null;
+          if (term) {
+            const residual = Number(inv.amountResidual);
+            if (Math.abs(amount - term.open) > 0.5 && Math.abs(amount - residual) > 0.5)
+              fail(
+                `Pembayaran cicilan sebesar termin ${term.sequence} (${rupiah(term.open)}), atau seluruh sisa tagihan (${rupiah(residual)})`,
+              );
+          }
+        }
         const isCust = inv.moveType === 'out_invoice';
         const e = await this.journal.create(tx, {
           journal: method,
@@ -948,6 +994,15 @@ export class BillingService {
           fail(`Pelunasan harus sebesar sisa nilai sales order (${rupiah(left)})`);
         if (kind === 'dp') {
           if (amount >= left - 0.5) fail('Jumlah ini melunasi sales order; pilih Lunasi langsung');
+          // uang muka beku: bila proforma uang muka sudah terbit, yang dibayar tepat sebesar uang muka itu
+          if (so.mtppProformaNumber && so.mtppDpMode === 'persen' && Number(so.mtppDpAmount) > 0) {
+            const dpLeft = round2(Number(so.mtppDpAmount) - received);
+            if (dpLeft <= 0.5) fail(`Uang muka proforma ${so.mtppProformaNumber} sudah dibayar; catat pelunasan sisa`);
+            if (Math.abs(amount - dpLeft) > 1)
+              fail(
+                `Uang muka sesuai proforma ${so.mtppProformaNumber} (${num(so.mtppDpPercent, 0)}%): ${rupiah(dpLeft)}; jumlah tidak dapat diubah`,
+              );
+          }
           const settle = b.settleDate || so.mtppSettleDate;
           // pelanggan baru melunasi sisa pada tanggal yang disepakati; sisa pelanggan lama ditagih lewat invoice (term)
           const cust = await tx.partners.findFirst({
@@ -1034,6 +1089,15 @@ export class BillingService {
         const adv = await purchaseAdvances(tx, po.id);
         const left = round2(Number(po.amountTotal) - adv.paid);
         if (amount > left + 0.009) fail(`Jumlah melebihi sisa nilai PO (${rupiah(left)})`);
+        // uang muka ke principal sebelum konfirmasi: tepat sebesar uang muka yang diwajibkan (persen Syarat PO),
+        // nominalnya dihitung sistem dan tidak diketik bebas
+        if (['draft', 'sent'].includes(po.state)) {
+          const pct = Number((await this.settings.get('po_terms')).dpPercent ?? 30);
+          const due = round2(Math.max((Number(po.amountTotal) * pct) / 100 - adv.paid, 0));
+          if (pct > 0 && due <= 0.5) fail(`Uang muka ${pct}% untuk ${po.name} sudah dibayar`);
+          if (pct > 0 && Math.abs(amount - due) > 0.5)
+            fail(`Uang muka ${pct}% untuk ${po.name}: ${rupiah(due)}; jumlah tidak dapat diubah`);
+        }
         const e = await this.journal.create(tx, {
           journal: method,
           date,

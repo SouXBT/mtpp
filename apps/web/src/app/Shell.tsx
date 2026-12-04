@@ -35,7 +35,7 @@ export default function Shell() {
   const lowRows = low.data || [];
   // status stok minimum (perlu dipesan / sudah dipesan / perlu diperbaiki) dan kekurangan untuk SO tanpa aturan minimum
   const minSt = useMinStatus(loc.pathname);
-  const soShort = lowRows.filter((r) => r.minQty == null).length;
+  const soShort = lowRows.filter((r) => r.minQty == null && Number(r.free) + Number(r.incoming || 0) < 0).length;
   const lowText = [minStatusText(minSt), soShort ? `${soShort} kurang untuk SO (lewat Perlu PO Principal)` : null]
     .filter(Boolean)
     .join(', ');

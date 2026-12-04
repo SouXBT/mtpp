@@ -86,6 +86,7 @@ model StockTransfers {
   mtppReceivedBy   String?          @map("mtpp_received_by") @db.VarChar(80)
   mtppReceivedDate DateTime?        @map("mtpp_received_date") @db.Date
   mtppProofMode    String?          @map("mtpp_proof_mode") @db.VarChar(20)
+  mtppPrintedDate  DateTime?        @map("mtpp_printed_date") @db.Timestamp(6)
   mtppProofNote    String?          @map("mtpp_proof_note") @db.Text
   mtppSupplierRef  String?          @map("mtpp_supplier_ref") @db.VarChar(60)
   createUid        Int?             @map("create_uid")

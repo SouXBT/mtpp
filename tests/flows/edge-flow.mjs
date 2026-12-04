@@ -29,7 +29,12 @@ const withProof = (method, path, body) => {
 
 // tes alur tanpa saldo awal bank: peringatan saldo minus dianggap sudah dikonfirmasi, kecuali tes saldo minus sendiri
 let CONFIRM_NEG = true;
+// tes aturan cetak mematikan cetak otomatis sebelum Kirim/Posting
+let AUTO_PRINT = true;
 async function call(token, method, path, body, raw = false) {
+  // surat jalan gudang dan invoice pelanggan dicetak dulu sebelum Kirim/Posting (tanda cetak di server)
+  const pr = method === 'POST' && /^\/(transfers|invoices)\/(\d+)\/(validate|post)$/.exec(path);
+  if (pr && AUTO_PRINT) await call(token, 'POST', `/${pr[1]}/${pr[2]}/print`, {});
   body = withProof(method, path, body);
   const headers = { Authorization: `Bearer ${token}` };
   if (CONFIRM_NEG) headers['x-confirm-negative-balance'] = '1';
@@ -639,7 +644,7 @@ await test('B3 batal SO dengan PO atau uang muka (uang muka hangus)', async () =
   await rejected(
     call(S, 'POST', `/sales-orders/${q.id}/cancel`),
     400,
-    new RegExp(`Batalkan PO Principal ${po.name} dulu`),
+    new RegExp(`PO Principal ${po.name} masih berjalan`),
     'SO dengan PO berjalan',
   );
   // uang muka ke principal tidak boleh tertinggal: PO baru dapat dibatalkan setelah pembayaran uang mukanya dibatalkan
@@ -1799,6 +1804,125 @@ await test('Impor: tanggal CSV dan tanggal stok awal', async () => {
   const mv = (await call(O, 'GET', `/stock/moves?productId=${p.id}`))[0];
   const wibDay = (s) => new Date(Date.parse(s) + 7 * 3600e3).toISOString().slice(0, 10);
   check(!!mv && wibDay(mv.date) === '2026-01-02', `tanggal mutasi stok awal mengikuti tanggal transaksi → ${mv?.date}`);
+});
+
+await test('Revisi: surat jalan dan invoice dicetak dulu sebelum Kirim dan Posting', async () => {
+  const p = await withStock(2);
+  const q = await quote(regular, [line(p, 1)]);
+  await confirm(q);
+  const [ds] = await call(O, 'POST', `/transfers/from-sale/${q.id}`);
+  AUTO_PRINT = false;
+  try {
+    await rejected(
+      call(O, 'POST', `/transfers/${ds.id}/validate`, {}),
+      400,
+      /Cetak surat jalan dulu/,
+      'Kirim sebelum surat jalan dicetak ditolak',
+    );
+    const pr = await call(O, 'POST', `/transfers/${ds.id}/print`, {});
+    check(!!pr.mtppPrintedDate, 'cetak surat jalan menyimpan tanda cetak');
+    await call(O, 'POST', `/transfers/${ds.id}/validate`, {});
+    check((await call(O, 'GET', `/transfers/${ds.id}`)).state === 'done', 'setelah dicetak, barang dapat dikirim');
+    const inv = await call(F, 'POST', `/invoices/from-sale/${q.id}`, {});
+    await rejected(
+      call(F, 'POST', `/invoices/${inv.id}/post`),
+      400,
+      /Cetak invoice dulu/,
+      'Posting sebelum invoice dicetak ditolak',
+    );
+    await call(F, 'POST', `/invoices/${inv.id}/print`, {});
+    const ip = await call(F, 'POST', `/invoices/${inv.id}/post`);
+    check(ip.state === 'posted', 'setelah dicetak, invoice dapat diposting');
+  } finally {
+    AUTO_PRINT = true;
+  }
+});
+
+await test('Revisi: tanggal tagihan principal dan uang muka PO tetap', async () => {
+  const p = await newProduct();
+  const q = await quote(regular, [line(p, 2)]);
+  await confirm(q);
+  const [po] = await call(F, 'POST', `/purchase-orders/from-sale/${q.id}`);
+  await call(F, 'POST', `/purchase-orders/${po.id}/send`, {});
+  const d = await call(F, 'GET', `/purchase-orders/${po.id}`);
+  if (d.dp.due > 0.5) {
+    await rejected(
+      call(F, 'POST', '/payments', { purchaseId: po.id, amount: Math.round(d.dp.due / 2), kind: 'dp', method: 'BNK' }),
+      400,
+      /tidak dapat diubah/,
+      'uang muka ke principal bukan sebesar persen Syarat PO ditolak',
+    );
+  }
+  await payDp(F, po.id);
+  await call(F, 'POST', `/purchase-orders/${po.id}/confirm`);
+  await receiveAll(po.id);
+  await rejected(
+    call(F, 'POST', `/invoices/from-purchase/${po.id}`, { date: '2020-01-01' }),
+    400,
+    /sebelum tanggal PO/,
+    'tagihan principal bertanggal sebelum tanggal PO ditolak',
+  );
+  const b = await call(F, 'POST', `/invoices/from-purchase/${po.id}`, {});
+  check(!!b?.id, 'tagihan principal pada tanggal penerimaan diterima');
+  // stok per gudang: barang PO yang belum diterima tampil sebagai dalam pemesanan, inden terpisah dari siap kirim
+  const p2 = await newProduct();
+  const q2 = await quote(regular, [line(p2, 3)]);
+  await confirm(q2);
+  const [po2] = await call(F, 'POST', `/purchase-orders/from-sale/${q2.id}`);
+  const st = (await call(O, 'GET', `/stock?q=${encodeURIComponent(p2.code)}`)).find((r) => r.productId === p2.id);
+  check(
+    st && st.inden === 3 && st.readyQty === 0 && st.incoming === 3,
+    `stok: inden ${st?.inden}, siap kirim ${st?.readyQty}, dalam pemesanan ${st?.incoming}`,
+  );
+  const so2 = await call(S, 'GET', `/sales-orders/${q2.id}`);
+  const l2 = so2.lines[0];
+  check(
+    l2.stockFree === 0 && l2.stockShort === 0 && l2.stockInden === 3,
+    `baris SO terkonfirmasi: stok bebas ${l2.stockFree}, kurang ${l2.stockShort}, inden ${l2.stockInden}`,
+  );
+  const pd = await call(F, 'GET', `/purchase-orders/${po2.id}`);
+  check(pd.lines[0].soNeed === 3 && pd.lines[0].stockFree === -3, 'baris PO: dibutuhkan SO dan stok bebas tampil');
+});
+
+await test('Revisi: harga di bawah harga pokok ditandai (kasus rugi)', async () => {
+  const p = await newProduct({ cost: 100000, list: 150000 });
+  const q = await call(S, 'POST', '/sales-orders', {
+    partnerId: regular.id,
+    lines: [{ productId: p.id, productUomQty: 2, priceUnit: 80000 }],
+  });
+  const s = await call(S, 'GET', `/sales-orders/${q.id}`);
+  check(s.hasLoss === true && s.lines[0].belowCost === true, 'Sales melihat penanda rugi pada baris');
+  await confirm(q);
+  const f = await call(F, 'GET', `/sales-orders/${q.id}`);
+  check(f.marginTotal < 0, `Finance melihat margin minus ${f.marginTotal}`);
+  const rep = await call(F, 'GET', `/reports/margin?by=order&from=2020-01-01&to=2099-12-31`);
+  const row = rep.rows.find((r) => r.group === f.name);
+  check(row && row.marginTotal < 0 && row.marginPercent < 0, `laporan margin: ${f.name} margin ${row?.marginTotal}`);
+});
+
+await test('Revisi: batal SO setelah barang PO principal diterima semua', async () => {
+  const p = await newProduct();
+  const q = await quote(regular, [line(p, 4)]);
+  await confirm(q);
+  const [po] = await call(F, 'POST', `/purchase-orders/from-sale/${q.id}`);
+  await payDp(F, po.id);
+  await call(F, 'POST', `/purchase-orders/${po.id}/confirm`);
+  await receiveAll(po.id);
+  check((await call(F, 'GET', `/purchase-orders/${po.id}`)).state === 'purchase', 'PO tetap Pesanan sampai ditagih');
+  const so = await call(S, 'GET', `/sales-orders/${q.id}`);
+  check(
+    !so.purchaseOrders.some((x) => x.qtyReceived < x.qtyOrdered),
+    `SO melihat PO diterima ${so.purchaseOrders[0].qtyReceived} dari ${so.purchaseOrders[0].qtyOrdered}`,
+  );
+  const list = (await call(F, 'GET', '/purchase-orders')).find((x) => x.id === po.id);
+  check(list.waitingGoods === false, 'daftar PO: tidak lagi menunggu barang (tidak ditandai terlambat)');
+  await call(S, 'POST', `/sales-orders/${q.id}/cancel`);
+  check(
+    (await call(S, 'GET', `/sales-orders/${q.id}`)).state === 'cancel',
+    'SO dapat dibatalkan, barang menjadi stok bebas',
+  );
+  const st = (await call(O, 'GET', `/stock?q=${encodeURIComponent(p.code)}`)).find((r) => r.productId === p.id);
+  check(st.free === 4 && st.reserved === 0, `stok bebas ${st.free} setelah SO batal`);
 });
 
 console.log(`\nRingkasan edge-flow: ${passed} lulus, ${failed} gagal`);

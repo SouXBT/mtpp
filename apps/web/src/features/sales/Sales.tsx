@@ -499,7 +499,12 @@ export function SalesDetail() {
         return first && can('penagihan', 'create') ? go(`/penagihan/${first.id}`, `Tagih ${first.name}`) : null;
       }
       case 'waitpo': {
-        const p = (o.purchaseOrders || []).find((x: any) => ['draft', 'sent', 'purchase'].includes(x.state));
+        // PO yang barangnya masih ditunggu (qty diterima < dipesan), bukan sekadar berstatus Pesanan
+        const p = (o.purchaseOrders || []).find(
+          (x: any) =>
+            ['draft', 'sent', 'purchase'].includes(x.state) &&
+            Number(x.qtyReceived || 0) < Number(x.qtyOrdered ?? Infinity) - 0.005,
+        );
         return p && can('pengadaan') ? go(`/pengadaan/${p.id}`, `Buka ${p.name}`) : null;
       }
       case 'validate': {
@@ -548,6 +553,15 @@ export function SalesDetail() {
       content: (
         <>
           <div>{`${o.expired ? 'Penawaran sudah kedaluwarsa. ' : ''}Baris produk akan terkunci setelah dikonfirmasi.${getsSoNumber ? ' Dokumen ini akan mendapat nomor sales order.' : ''}`}</div>
+          {o.hasLoss && (
+            <Alert
+              style={{ marginTop: 12 }}
+              type="error"
+              showIcon
+              message="Ada harga jual di bawah harga pokok (margin minus / rugi)."
+              description="Periksa kembali harga baris yang ditandai merah. Konfirmasi hanya bila harga ini memang disetujui."
+            />
+          )}
           {hold.invoices?.length > 0 && (
             <Alert
               style={{ marginTop: 12 }}
@@ -816,6 +830,15 @@ export function SalesDetail() {
         />
       )}
 
+      {o.hasLoss && ['draft', 'sent', 'sale'].includes(o.state) && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type="error"
+          showIcon
+          message="Harga jual di bawah harga pokok (margin minus / rugi)"
+          description="Baris yang ditandai merah dijual rugi. Pastikan harga ini memang disetujui."
+        />
+      )}
       {!o.partner?.mtppIsNewCustomer && o.state === 'sale' && pay.dpMet === false && (
         <Alert
           style={{ marginBottom: 16 }}
@@ -1113,6 +1136,41 @@ export function SalesDetail() {
                             `${qf(v)} ${l.uom || ''}`
                           ),
                       },
+                      // ketersediaan stok per baris: di penawaran dan di sales order terkonfirmasi
+                      {
+                        title: 'Stok bebas',
+                        dataIndex: 'stockFree',
+                        width: 90,
+                        align: 'right',
+                        render: (v: any, l: any) =>
+                          l.mtppIsDropship ? (
+                            <span className="muted">dropship</span>
+                          ) : v == null ? (
+                            '-'
+                          ) : (
+                            <span className={Number(v) < 0 ? 'loss' : ''}>{qf(v)}</span>
+                          ),
+                      },
+                      {
+                        title: 'Kurang / Inden',
+                        key: 'short',
+                        width: 120,
+                        align: 'right',
+                        render: (_: any, l: any) =>
+                          Number(l.stockShort) > 0 ? (
+                            <span className="loss" title="Belum tersedia dan belum dipesan ke principal">
+                              kurang {qf(l.stockShort)}
+                            </span>
+                          ) : Number(l.stockInden) > 0 ? (
+                            <span title="Sudah dipesan ke principal, menunggu barang diterima">
+                              inden {qf(l.stockInden)}
+                            </span>
+                          ) : l.stockFree == null ? (
+                            '-'
+                          ) : (
+                            <span className="gain">cukup</span>
+                          ),
+                      },
                       {
                         title: 'Harga (Rp)',
                         dataIndex: 'priceUnit',
@@ -1129,6 +1187,11 @@ export function SalesDetail() {
                                 parser={(x) => Number(String(x).replace(/\./g, '')) as any}
                                 onChange={(x) => setLine(i, { priceUnit: x, priceManual: true })}
                               />
+                              {l.belowCost && (
+                                <div className="loss" style={{ fontSize: 12 }}>
+                                  di bawah harga pokok (rugi)
+                                </div>
+                              )}
                               {l.listHint && (
                                 <div className="muted" style={{ fontSize: 12 }}>
                                   harga daftar: {idr(l.listHint.priceUnit)}
@@ -1139,7 +1202,14 @@ export function SalesDetail() {
                               )}
                             </>
                           ) : (
-                            idr(v)
+                            <>
+                              {idr(v)}
+                              {l.belowCost && (
+                                <div className="loss" style={{ fontSize: 12 }}>
+                                  di bawah harga pokok (rugi)
+                                </div>
+                              )}
+                            </>
                           ),
                       },
                       {
@@ -1333,6 +1403,11 @@ function Related({ o }: { o: any }) {
             {(o.purchaseOrders || []).map((p: any) => (
               <div key={p.id}>
                 <Link to={`/pengadaan/${p.id}`}>{p.name}</Link> <Pill v={p.state} kind="po" />
+                {p.qtyOrdered != null && p.state !== 'cancel' && (
+                  <span className="muted" style={{ marginLeft: 6 }}>
+                    diterima {qf(p.qtyReceived)} dari {qf(p.qtyOrdered)}
+                  </span>
+                )}
               </div>
             ))}
             {!o.purchaseOrders?.length && '-'}
@@ -1384,14 +1459,16 @@ function ProformaModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void
   const [graceDays, setGraceDays] = useState<number>(
     prevGrace && prevGrace >= 7 && prevGrace <= 90 ? prevGrace : Number(settings?.collection?.proformaGraceDays ?? 7),
   );
-  const [mode, setMode] = useState<'persen' | 'nominal' | 'lunas'>(hasPaid ? 'lunas' : o.mtppDpMode || 'persen');
+  const [mode, setMode] = useState<'persen' | 'lunas'>(hasPaid || o.mtppDpMode === 'lunas' ? 'lunas' : 'persen');
   const [settleDate, setSettleDate] = useState<string>(o.mtppSettleDate || dayjs().add(14, 'day').format('YYYY-MM-DD'));
   const issued = !!o.mtppProformaNumber;
+  // uang muka dipilih dari persen tetap; nominal dihitung otomatis dan hanya-baca. Setelah proforma uang muka terbit,
+  // persennya beku (tidak dapat dinaikkan atau diturunkan); proforma berikutnya hanya pelunasan sisa setelah DP dibayar
   const dpDefault = Number(settings?.collection?.dpPercent ?? 30);
-  const [percent, setPercent] = useState<number>(issued ? Number(o.mtppDpPercent ?? dpDefault) : dpDefault);
-  const [amount, setAmount] = useState<number>(
-    issued ? Number(o.mtppDpAmount ?? 0) : Math.round((total * dpDefault) / 100),
-  );
+  const dpFrozen = issued && o.mtppDpMode === 'persen' && Number(o.mtppDpPercent) > 0;
+  const choices = [...new Set([10, 20, 30, 50, dpDefault])].filter((x) => x > 0 && x < 100).sort((a, b) => a - b);
+  const [percent, setPercent] = useState<number>(dpFrozen ? Number(o.mtppDpPercent) : dpDefault);
+  const amount = Math.round((total * percent) / 100);
   // catatan proforma uang muka sebelumnya tidak dibawa ke proforma pelunasan sisa
   const [note, setNote] = useState(hasPaid && o.mtppDpMode !== 'lunas' ? '' : o.mtppProformaNote || '');
   // tanggal proforma baru (pelunasan) hari ini; terbit ulang dengan mode yang sama memakai tanggal sebelumnya
@@ -1451,9 +1528,13 @@ function ProformaModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void
         optionType="button"
         buttonStyle="solid"
         options={[
-          { value: 'persen', label: 'Uang muka (persen)' },
-          { value: 'nominal', label: 'Uang muka (nominal)' },
-          { value: 'lunas', label: hasPaid ? 'Pelunasan sisa' : 'Langsung lunas' },
+          { value: 'persen', label: 'Uang muka', disabled: hasPaid },
+          {
+            value: 'lunas',
+            label: hasPaid ? 'Pelunasan sisa' : 'Langsung lunas',
+            // proforma uang muka sudah terbit: pelunasan sisa setelah uang muka dibayar
+            disabled: dpFrozen && !hasPaid,
+          },
         ]}
         style={{ marginBottom: 16 }}
       />
@@ -1467,39 +1548,28 @@ function ProformaModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void
             Pelanggan diminta melunasi seluruh nilai sales order <b>{rp(total)}</b> sekaligus.
           </p>
         ))}
-      <Row gutter={12}>
-        <Col span={10}>
-          <div className="muted">Persen</div>
-          <InputNumber
-            disabled={mode !== 'persen'}
-            min={0}
-            max={100}
-            addonAfter="%"
-            style={{ width: '100%' }}
+      {mode === 'persen' && (
+        <>
+          <div className="muted">Persen uang muka</div>
+          <Radio.Group
             value={percent}
-            onChange={(v) => {
-              setPercent(Number(v));
-              setAmount(Math.round((total * Number(v)) / 100));
-            }}
+            onChange={(e) => setPercent(Number(e.target.value))}
+            optionType="button"
+            disabled={dpFrozen}
+            options={choices.map((x) => ({ value: x, label: `${x}%` }))}
           />
-        </Col>
-        <Col span={14}>
-          <div className="muted">Nominal (Rp)</div>
-          <InputNumber
-            disabled={mode !== 'nominal'}
-            min={0}
-            max={left}
-            style={{ width: '100%' }}
-            value={amount}
-            formatter={(x) => Number(x || 0).toLocaleString('id-ID')}
-            parser={(x) => Number(String(x).replace(/\./g, '')) as any}
-            onChange={(v) => {
-              setAmount(Number(v));
-              setPercent(total ? Math.round((Number(v) / total) * 10000) / 100 : 0);
-            }}
-          />
-        </Col>
-      </Row>
+          <div style={{ marginTop: 12 }} className="muted">
+            Nominal uang muka (dihitung otomatis)
+          </div>
+          <Input readOnly value={rp(amount)} style={{ width: 240 }} />
+          {dpFrozen && (
+            <p className="muted" style={{ marginTop: 8 }}>
+              Uang muka sudah ditetapkan {nf(o.mtppDpPercent, 0)}% pada proforma {o.mtppProformaNumber} dan tidak dapat
+              diubah. Proforma pelunasan sisa dapat diterbitkan setelah uang muka dibayar.
+            </p>
+          )}
+        </>
+      )}
       <div style={{ marginTop: 12 }} className="muted">
         Tanggal
       </div>
@@ -1558,16 +1628,25 @@ function ProformaModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void
 
 // Pembayaran pelanggan atas SO: pilih uang muka (dengan tanggal pelunasan sisa) atau langsung lunas; bukti wajib
 export function AdvanceModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void }) {
-  const left = Math.max(0, Math.round((Number(o.amountTotal) - Number(o.payment?.amount || 0)) * 100) / 100);
+  const { settings } = useAuth();
+  const total = Number(o.amountTotal);
+  const paidSoFar = Number(o.payment?.amount || 0);
+  const left = Math.max(0, Math.round((total - paidSoFar) * 100) / 100);
   // pelanggan lama: sisa uang muka minimal; sisa nilai SO ditagih lewat invoice sesuai term of payment
   const isNewC = !!o.partner?.mtppIsNewCustomer;
-  const dpShort = Math.max(0, Math.ceil(Number(o.payment?.dpNeeded || 0) - Number(o.payment?.amount || 0)));
-  const firstDp =
-    Number(o.mtppDpAmount) && Number(o.mtppDpAmount) < left
-      ? Number(o.mtppDpAmount)
-      : !isNewC && dpShort > 0 && dpShort < left
-        ? dpShort
-        : Math.round(left * 0.3);
+  const dpShort = Math.max(0, Math.ceil(Number(o.payment?.dpNeeded || 0) - paidSoFar));
+  // Nominal uang muka tidak diketik bebas: mengikuti proforma uang muka (beku), atau uang muka minimal pelanggan lama,
+  // atau persen yang dipilih dari total sales order
+  const dpProforma = !!o.mtppProformaNumber && o.mtppDpMode === 'persen' && Number(o.mtppDpAmount) > 0;
+  const dpDefault = Number(settings?.collection?.dpPercent ?? 30);
+  const choices = [...new Set([10, 20, 30, 50, dpDefault])].filter((x) => x > 0 && x < 100).sort((a, b) => a - b);
+  const [dpPct, setDpPct] = useState<number>(dpDefault);
+  const dpAmount = dpProforma
+    ? Math.max(0, Math.round((Number(o.mtppDpAmount) - paidSoFar) * 100) / 100)
+    : !isNewC && dpShort > 0
+      ? dpShort
+      : Math.round((total * dpPct) / 100);
+  const firstDp = dpAmount;
   // pelanggan baru yang sudah membayar uang muka: pembayaran berikutnya adalah pelunasan sisa
   const startLunas = o.mtppDpMode === 'lunas' || (isNewC && Number(o.payment?.amount || 0) > 0);
   const [kind, setKind] = useState<'dp' | 'lunas'>(startLunas ? 'lunas' : 'dp');
@@ -1579,7 +1658,7 @@ export function AdvanceModal({ o, onClose }: { o: any; onClose: (ok?: boolean) =
     settleDate: o.mtppSettleDate || dayjs().add(14, 'day').format('YYYY-MM-DD'),
   });
   const [file, setFile] = useState<File | null>(null);
-  const amount = kind === 'lunas' ? left : Number(v.amount || 0);
+  const amount = kind === 'lunas' ? left : dpAmount;
   const invalid = !file || (kind === 'dp' && (!(amount > 0) || amount >= left || (isNewC && !v.settleDate)));
   return (
     <Modal
@@ -1626,7 +1705,23 @@ export function AdvanceModal({ o, onClose }: { o: any; onClose: (ok?: boolean) =
           { value: 'lunas', label: Number(o.payment?.amount || 0) > 0 ? 'Lunasi sisa' : 'Lunasi langsung' },
         ]}
       />
-      <PaymentFields v={{ ...v, amount }} setV={setV} max={left} lockAmount={kind === 'lunas'} />
+      {kind === 'dp' && !dpProforma && (isNewC || dpShort <= 0) && (
+        <div style={{ marginBottom: 12 }}>
+          <div className="muted">Persen uang muka</div>
+          <Radio.Group
+            value={dpPct}
+            onChange={(e) => setDpPct(Number(e.target.value))}
+            optionType="button"
+            options={choices.map((x) => ({ value: x, label: `${x}%` }))}
+          />
+        </div>
+      )}
+      {kind === 'dp' && dpProforma && (
+        <p className="muted">
+          Uang muka {nf(o.mtppDpPercent, 0)}% sesuai proforma {o.mtppProformaNumber}; nominal tidak dapat diubah.
+        </p>
+      )}
+      <PaymentFields v={{ ...v, amount }} setV={setV} max={left} lockAmount />
       {kind === 'dp' && !isNewC && (
         <p className="muted" style={{ marginTop: 8 }}>
           Uang muka minimal {nf(o.payment?.dpPercent, 0)}%: {rp(o.payment?.dpNeeded)}. Sisa{' '}

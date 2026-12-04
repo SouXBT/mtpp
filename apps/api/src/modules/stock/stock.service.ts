@@ -115,6 +115,11 @@ export class StockService {
     const res: any[] = await this.db.$queryRaw(
       sql`select l.product_id as "productId", l.mtpp_warehouse_id as w, sum(greatest(l.product_uom_qty - l.qty_delivered, 0))::float as q from sales_order_lines l join sales_orders o on o.id = l.order_id where o.state = 'sale' and l.mtpp_is_dropship = false group by l.product_id, l.mtpp_warehouse_id`,
     );
+    // dalam pemesanan: qty PO principal yang masih terbuka dan belum diterima (stok fisik baru bertambah saat
+    // Operasional memvalidasi Penerimaan Barang, bukan saat PO dikonfirmasi)
+    const inc: any[] = await this.db.$queryRaw(
+      sql`select l.product_id as "productId", o.warehouse_id as w, sum(greatest(l.product_qty - l.qty_received, 0))::float as q from purchase_order_lines l join purchase_orders o on o.id = l.order_id where o.state in ('draft','sent','purchase') and o.mtpp_is_dropship = false group by l.product_id, o.warehouse_id`,
+    );
     const rows: any[] = [];
     for (const w of whs) {
       if (q.warehouseId && w.id !== +q.warehouseId) continue;
@@ -124,8 +129,12 @@ export class StockService {
         const physical = Number(bal.find((b) => b.productId === p.id && b.locationId === loc?.id)?.quantity || 0);
         const reserved = Number(res.find((r) => r.productId === p.id && r.w === w.id)?.q || 0);
         const rule = rules.find((r) => r.productId === p.id && r.warehouseId === w.id);
-        if (!physical && !reserved && !rule && p.supplierId !== w.partnerId) continue;
+        const incoming = round2(Number(inc.find((r) => r.productId === p.id && r.w === w.id)?.q || 0));
+        if (!physical && !reserved && !rule && !incoming && p.supplierId !== w.partnerId) continue;
         const free = round2(physical - reserved);
+        // stok terikat SO: siap kirim (tertutup stok fisik) dan inden (menunggu barang dari principal)
+        const readyQty = round2(Math.min(Math.max(physical, 0), reserved));
+        const inden = round2(Math.max(0, reserved - Math.max(physical, 0)));
         const min = rule ? Number(rule.minQty) : null;
         const low = min !== null && free < min;
         // stok bebas minus (terikat SO melebihi stok fisik) juga perlu ditindaklanjuti
@@ -144,7 +153,10 @@ export class StockService {
           principal: w.partner?.name,
           physical,
           reserved,
+          readyQty,
+          inden,
           free,
+          incoming,
           minQty: min,
           ruleId: rule?.id || null,
           status: free < 0 ? 'kurang' : low ? 'stok rendah' : 'aman',

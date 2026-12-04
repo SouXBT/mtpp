@@ -154,3 +154,24 @@ Surat jalan keluar sekarang punya dua langkah: **Kirim** (barang keluar gudang, 
 **Pengaturan baru** di `settings` (kunci `collection`), tanpa tabel atau kolom:
 - `proofDays` (bawaan 7): batas hari bukti terima yang menyusul.
 - `invoiceNeedsProof` (bawaan `false`): tahan invoice sampai bukti terima lengkap.
+
+## Migrasi `20261205090000_tanda_cetak` (revisi dosen)
+
+Surat jalan gudang baru boleh dikirim (**Kirim**) dan invoice pelanggan baru boleh diposting (**Posting**) setelah dokumennya dicetak. Tanda cetak disimpan di kolom tersendiri. Nama tabel dan kolom lama tidak berubah.
+
+**Kolom baru**
+
+| Tabel | Kolom | Tipe | Arti |
+| --- | --- | --- | --- |
+| `stock_transfers` | `mtpp_printed_date` | timestamp, boleh kosong | Waktu surat jalan pertama kali dicetak; syarat Kirim (barang keluar) untuk surat jalan gudang |
+| `journal_entries` | `mtpp_printed_date` | timestamp, boleh kosong | Waktu invoice pelanggan pertama kali dicetak; syarat Posting |
+
+**Tanpa relasi baru.**
+- Siapa yang mencetak dicatat di riwayat dokumen (`messages`).
+- Surat jalan keluar yang sudah selesai dan invoice pelanggan yang sudah diposting sebelum migrasi dianggap sudah dicetak.
+
+**Tanpa kolom baru** untuk revisi lain. Aturan berikut memakai kolom yang sudah ada:
+- Uang muka beku setelah proforma uang muka terbit: `sales_orders.mtpp_dp_mode`, `mtpp_dp_percent`, `mtpp_dp_amount`. Nilai `nominal` tidak lagi dipakai pada `mtpp_dp_mode`.
+- Pembayaran cicilan sebesar termin: `invoice_installments`.
+- Tanggal tagihan principal tidak sebelum PO atau penerimaan barang: `purchase_orders.date_order` dan `stock_transfers.date_done`.
+- Stok dalam pemesanan, siap kirim, dan inden dihitung dari `purchase_order_lines`, `stock_balances`, dan `sales_order_lines`.

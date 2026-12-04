@@ -81,6 +81,18 @@ const catat = async (p, tahap) => {
   console.log(`[${tahap}] Berikutnya: ${teks} ; tombol Buat Invoice tampil=${buat}`);
   return { teks, buat };
 };
+// Cetak dokumen: tanda cetak tersimpan di server (syarat Kirim/Posting); tab PDF yang terbuka ditutup lagi
+async function cetak(page, name) {
+  const tersimpan = page.waitForResponse((x) => /\/print$/.test(x.url()) && x.request().method() === 'POST');
+  const tab = page.context().waitForEvent('page');
+  // nama tombol diawali ikon printer ("printer Cetak ..."), jadi dicocokkan pada akhir namanya
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  await page.getByRole('button', { name: new RegExp(`${esc}$`) }).click();
+  await tersimpan;
+  await (await tab).close();
+  await idle(page);
+}
+
 const klikModal = async (p) => {
   await p.locator('.ant-modal-confirm-btns .ant-btn-primary').click();
   await idle(p);
@@ -109,6 +121,11 @@ try {
 
   const sjUrl = ops.url();
   // tunggu server selesai memvalidasi; tanpa ini keterangan bisa terbaca sebelum transaksinya selesai
+  cek(
+    await ops.getByRole('button', { name: 'Kirim (barang keluar)', exact: true }).isDisabled(),
+    'tahap 2: Kirim nonaktif sebelum surat jalan dicetak',
+  );
+  await cetak(ops, 'Cetak surat jalan (3 lembar)');
   const tervalidasi = ops.waitForResponse(
     (x) => /\/transfers\/\d+\/validate/.test(x.url()) && x.request().method() === 'POST',
   );
@@ -172,6 +189,11 @@ try {
   );
   await fin.goto(invUrl, { waitUntil: 'domcontentloaded' });
   await idle(fin);
+  cek(
+    await fin.getByRole('button', { name: 'Posting', exact: true }).isDisabled(),
+    'tahap 4: Posting nonaktif sebelum invoice dicetak',
+  );
+  await cetak(fin, 'Cetak');
   await fin.getByRole('button', { name: 'Posting', exact: true }).click();
   await fin
     .getByText('Invoice diposting', { exact: false })

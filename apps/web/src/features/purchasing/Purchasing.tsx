@@ -167,7 +167,9 @@ export function POList() {
                 title: 'Perkiraan tiba',
                 dataIndex: 'datePlanned',
                 render: (v: any, r: any) => (
-                  <span className={r.state === 'purchase' && v && v < today() ? 'loss' : ''}>{tgl(v)}</span>
+                  <span className={r.state === 'purchase' && r.waitingGoods && v && v < today() ? 'loss' : ''}>
+                    {tgl(v)}
+                  </span>
                 ),
               },
               { title: 'Total', dataIndex: 'amountTotal', align: 'right', render: (v: any) => idr(v) },
@@ -210,6 +212,29 @@ export function NeedPurchaseList() {
           dataSource={list.data || []}
           pagination={false}
           locale={{ emptyText: 'Tidak ada sales order yang perlu dipesan.' }}
+          // per produk: dibutuhkan SO, stok bebas, sudah dipesan, kurang (dasar qty PO principal)
+          expandable={{
+            expandedRowRender: (r: any) => (
+              <Table<any>
+                size="small"
+                rowKey="lineId"
+                pagination={false}
+                dataSource={r.lines || []}
+                columns={[
+                  { title: 'Produk', dataIndex: 'name' },
+                  { title: 'Dibutuhkan SO', dataIndex: 'remaining', align: 'right', render: qf },
+                  { title: 'Stok bebas', dataIndex: 'available', align: 'right', render: qf },
+                  { title: 'Sudah dipesan', dataIndex: 'onOrder', align: 'right', render: qf },
+                  {
+                    title: 'Kurang (dipesan)',
+                    dataIndex: 'shortage',
+                    align: 'right',
+                    render: (v: any) => <span className="loss">{qf(v)}</span>,
+                  },
+                ]}
+              />
+            ),
+          }}
           columns={[
             {
               title: 'Sales order',
@@ -356,6 +381,78 @@ export function PODetail() {
       },
     });
   const payStep = PAY_STATES.includes(o.mtppPaymentState) ? o.mtppPaymentState : 'menunggu barang';
+  // Alur PO dalam tujuh langkah dan langkah berikutnya (siapa melakukan apa), dari keadaan dokumen
+  const ordered = o.lines.reduce((a: number, l: any) => a + Number(l.productQty), 0);
+  const received = o.lines.reduce((a: number, l: any) => a + Number(l.qtyReceived), 0);
+  const allReceived = ordered > 0 && received >= ordered - 0.005;
+  const posted = bills.filter((b: any) => b.state === 'posted');
+  const draftBill = bills.find((b: any) => b.state === 'draft');
+  const dpOk = dp.percent <= 0 || dp.due <= 0.5 || !!o.mtppDpWaiveNote;
+  const flowStep =
+    o.state === 'draft'
+      ? 'draft'
+      : o.state === 'sent'
+        ? dpOk
+          ? 'dp'
+          : 'sent'
+        : !allReceived
+          ? 'purchase'
+          : canBill || !posted.length
+            ? 'received'
+            : due > 0.5
+              ? 'billed'
+              : 'paid';
+  const receipts = openTransfers.map((t: any) => (
+    <Link key={t.id} to={`/stok/dok/${t.id}`} style={{ marginRight: 8 }}>
+      {t.name}
+    </Link>
+  ));
+  const nextInfo: { type: 'info' | 'warning' | 'success'; title: string; text?: any } | null =
+    o.state === 'cancel'
+      ? null
+      : flowStep === 'draft'
+        ? { type: 'info', title: 'Berikutnya: Finance mengirim PO ke principal (Kirim PO).' }
+        : flowStep === 'sent'
+          ? {
+              type: 'info',
+              title: `Berikutnya: Finance membayar uang muka ${nf(dp.percent, 0)}% (${rp(dp.due)}) ke principal.`,
+              text: 'PO dapat dikonfirmasi setelah uang muka tercatat.',
+            }
+          : flowStep === 'dp'
+            ? {
+                type: 'info',
+                title: 'Berikutnya: Finance mengonfirmasi PO.',
+                text: o.isDropship
+                  ? 'Surat jalan dropship dibuat otomatis.'
+                  : 'Penerimaan Barang dibuat otomatis di gudang principal.',
+              }
+            : flowStep === 'purchase'
+              ? o.isDropship
+                ? {
+                    type: 'warning',
+                    title: 'Barang belum diterima pelanggan: Operasional perlu mengonfirmasi surat jalan dropship.',
+                    text: <>Principal mengirim langsung ke pelanggan. Dokumen: {receipts}</>,
+                  }
+                : {
+                    type: 'warning',
+                    title: 'Barang belum diterima: Operasional perlu memvalidasi Penerimaan Barang.',
+                    text: (
+                      <>
+                        Stok gudang baru bertambah setelah penerimaan divalidasi, bukan saat PO dikonfirmasi. Diterima{' '}
+                        {qf(received)} dari {qf(ordered)}. Dokumen penerimaan: {receipts}
+                      </>
+                    ),
+                  }
+              : flowStep === 'received'
+                ? {
+                    type: 'info',
+                    title: draftBill
+                      ? `Berikutnya: Finance memposting tagihan principal ${draftBill.name}.`
+                      : 'Berikutnya: Finance mencatat tagihan principal.',
+                  }
+                : flowStep === 'billed'
+                  ? { type: 'info', title: `Berikutnya: Finance membayar tagihan principal (sisa ${rp(due)}).` }
+                  : { type: 'success', title: 'PO selesai: barang diterima, ditagih, dan lunas.' };
 
   return (
     <>
@@ -478,16 +575,30 @@ export function PODetail() {
         <EmailTag s={o.emailStatus} />
         {o.state === 'cancel' && <Pill v="cancel" kind="po" />}
         <span className="spacer" />
-        <StatusBar
-          value={o.state === 'cancel' ? 'draft' : o.state}
-          steps={[
-            { key: 'draft', label: 'Permintaan' },
-            { key: 'sent', label: 'Terkirim' },
-            { key: 'purchase', label: 'Pesanan' },
-            { key: 'done', label: 'Selesai' },
-          ]}
-        />
+        {o.state !== 'cancel' && (
+          <StatusBar
+            value={flowStep}
+            steps={[
+              { key: 'draft', label: 'Permintaan' },
+              { key: 'sent', label: 'Terkirim' },
+              { key: 'dp', label: 'Uang muka' },
+              { key: 'purchase', label: 'Pesanan' },
+              { key: 'received', label: 'Diterima' },
+              { key: 'billed', label: 'Ditagih' },
+              { key: 'paid', label: 'Lunas' },
+            ]}
+          />
+        )}
       </div>
+      {nextInfo && !custBlock && (
+        <Alert
+          type={nextInfo.type}
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={nextInfo.title}
+          description={nextInfo.text}
+        />
+      )}
       {custBlock && (
         <Alert
           type="warning"
@@ -642,8 +753,26 @@ export function PODetail() {
                     dataSource={o.lines}
                     columns={[
                       { title: 'Produk', dataIndex: 'name' },
+                      // kebutuhan dan stok di samping qty pesan: dasar menentukan jumlah yang dipesan ke principal
+                      ...(o.isDropship
+                        ? []
+                        : [
+                            {
+                              title: 'Dibutuhkan SO',
+                              dataIndex: 'soNeed',
+                              align: 'right' as const,
+                              render: (v: any) => (v == null ? <span className="muted">isi ulang</span> : qf(v)),
+                            },
+                            {
+                              title: 'Stok bebas',
+                              dataIndex: 'stockFree',
+                              align: 'right' as const,
+                              render: (v: any) =>
+                                v == null ? '-' : <span className={Number(v) < 0 ? 'loss' : ''}>{qf(v)}</span>,
+                            },
+                          ]),
                       {
-                        title: 'Qty',
+                        title: 'Qty pesan',
                         dataIndex: 'productQty',
                         align: 'right',
                         render: (v, l, i) =>
@@ -785,6 +914,7 @@ export function PODetail() {
           title={`Uang muka ${nf(dp.percent, 0)}% ke ${o.partner?.name}`}
           body={{ purchaseId: o.id, kind: 'dp', memo: `Uang muka ${nf(dp.percent, 0)}% ${o.name}` }}
           max={dp.due}
+          fixed
           onClose={(ok) => {
             setDpOpen(false);
             if (ok) reload();
@@ -825,7 +955,14 @@ export function PODetail() {
 
 // tagihan dari principal diunggah, lalu dikonfirmasi (posting)
 function BillModal({ o, onClose }: { o: any; onClose: (r?: any) => void }) {
-  const [v, setV] = useState<any>({ ref: '', date: today() });
+  // tanggal tagihan paling awal: tanggal PO atau tanggal penerimaan barang terakhir (aturan yang sama di server)
+  const lastIn = (o.transfers || [])
+    .filter((t: any) => t.state === 'done' && t.dateDone)
+    .map((t: any) => dayjs(t.dateDone).format('YYYY-MM-DD'))
+    .sort()
+    .pop();
+  const minDate = [o.dateOrder, lastIn].filter(Boolean).sort().pop() as string | undefined;
+  const [v, setV] = useState<any>({ ref: '', date: minDate && minDate > today() ? minDate : today() });
   const [file, setFile] = useState<File | null>(null);
   return (
     <Modal
@@ -856,9 +993,15 @@ function BillModal({ o, onClose }: { o: any; onClose: (r?: any) => void }) {
         value={dayjs(v.date)}
         allowClear={false}
         format="D MMMM YYYY"
+        disabledDate={(d) => !!minDate && d.isBefore(dayjs(minDate), 'day')}
         onChange={(d) => setV({ ...v, date: d.format('YYYY-MM-DD') })}
         style={{ marginBottom: 10 }}
       />
+      {minDate && (
+        <div className="muted" style={{ fontSize: 12, marginTop: -6, marginBottom: 10 }}>
+          Paling awal {tgl(minDate)} (tanggal PO atau penerimaan barang terakhir)
+        </div>
+      )}
       <div className="muted">Lama pembayaran (hari, kosong = sesuai syarat principal)</div>
       <InputNumber
         min={0}
@@ -942,6 +1085,8 @@ export function PayModal({
   body,
   max,
   initial,
+  term,
+  fixed,
   proof,
   onClose,
 }: {
@@ -950,11 +1095,15 @@ export function PayModal({
   max: number;
   // nominal awal, misalnya termin cicilan yang jatuh tempo; tanpa ini seluruh sisa
   initial?: number;
+  // cicilan disetujui: nominal = sisa termin berjalan atau seluruh sisa tagihan, tidak diketik bebas
+  term?: { sequence: number; open: number } | null;
+  // nominal tetap (mis. uang muka ke principal sebesar persen Syarat PO)
+  fixed?: boolean;
   proof?: boolean;
   onClose: (ok?: boolean) => void;
 }) {
   const [v, setV] = useState<any>({
-    amount: initial && initial > 0 && initial <= max ? initial : max,
+    amount: term ? term.open : initial && initial > 0 && initial <= max ? initial : max,
     method: 'BNK',
     date: today(),
     memo: '',
@@ -975,7 +1124,20 @@ export function PayModal({
       <p className="muted">
         Sisa yang harus dibayar: <b>{rp(max)}</b>
       </p>
-      <PaymentFields v={v} setV={setV} max={max} />
+      {term && (
+        <Radio.Group
+          style={{ marginBottom: 12 }}
+          optionType="button"
+          buttonStyle="solid"
+          value={Math.abs(v.amount - max) < 0.01 && Math.abs(term.open - max) >= 0.01 ? 'all' : 'term'}
+          onChange={(x) => setV({ ...v, amount: x.target.value === 'all' ? max : term.open })}
+          options={[
+            { value: 'term', label: `Termin ${term.sequence} (${rp(term.open)})` },
+            { value: 'all', label: `Lunasi seluruh sisa (${rp(max)})` },
+          ]}
+        />
+      )}
+      <PaymentFields v={v} setV={setV} max={max} lockAmount={!!term || !!fixed} />
       {proof && <ProofInput file={file} setFile={setFile} />}
     </Modal>
   );

@@ -70,8 +70,13 @@ export function ReportView() {
   const wh = useFetch<any[]>(key === 'stok_gudang' ? '/warehouses' : null);
   const r = rep.data;
   const qstr = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as any).toString();
+  // margin minus (penjualan rugi) ditandai merah agar langsung terlihat
   const fmt = (c: any) => (v: any) =>
-    v == null || v === '' ? (
+    /^margin/.test(c.key) && Number(v) < 0 && ['money', 'pct'].includes(c.type) ? (
+      <span className="loss" title="Rugi: harga jual di bawah harga pokok">
+        {c.type === 'money' ? idr(v) : `${nf(v, 1)}%`}
+      </span>
+    ) : v == null || v === '' ? (
       ''
     ) : c.type === 'money' ? (
       idr(v)

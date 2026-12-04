@@ -132,3 +132,28 @@ test('dropship: PO dropship setelah uang muka, konfirmasi diterima dari principa
   assert.ok(s3.some((x) => x.includes('Principal mengirim barang langsung ke pelanggan')));
   assert.ok(!s3.some((x) => x.includes('Kirim)')));
 });
+
+test('menunggu barang dari principal: menurut qty diterima per PO, bukan status PO', () => {
+  const tunggu = (s: string[]) => s.some((x) => x.includes('Menunggu barang dari principal'));
+  const po = (qtyReceived: number) => ({ name: 'PO/1', state: 'purchase', qtyOrdered: 5, qtyReceived });
+  assert.ok(tunggu(nextSteps({ state: 'sale', purchaseOrders: [po(0)] })), 'belum diterima');
+  assert.ok(tunggu(nextSteps({ state: 'sale', purchaseOrders: [po(3)] })), 'diterima sebagian');
+  // PO tetap berstatus Pesanan (menunggu tagihan) setelah barang diterima semua: tidak lagi menunggu barang
+  assert.ok(!tunggu(nextSteps({ state: 'sale', purchaseOrders: [po(5)] })), 'diterima semua');
+  assert.ok(!tunggu(nextSteps({ state: 'sale', purchaseOrders: [{ ...po(0), state: 'cancel' }] })), 'PO batal');
+  // PO draf atau terkirim belum ada barang diterima: tetap ditunggu
+  assert.ok(tunggu(nextSteps({ state: 'sale', purchaseOrders: [{ ...po(0), state: 'draft' }] })), 'PO draf');
+});
+
+test('dropship pelanggan baru: konfirmasi diterima setelah lunas', () => {
+  const base = {
+    state: 'sale',
+    partner: { mtppIsNewCustomer: true },
+    transfers: [{ code: 'outgoing', state: 'waiting', dropship: true }],
+  };
+  const belum = nextSteps({ ...base, payment: { paidFull: false, amount: 1000 } });
+  assert.ok(belum.some((x) => x.includes('setelah pelanggan baru melunasi')));
+  assert.ok(!belum.some((x) => x.includes('Operasional mengonfirmasi diterima dengan No. SJ principal')));
+  const lunas = nextSteps({ ...base, payment: { paidFull: true } });
+  assert.ok(lunas.some((x) => x.includes('Operasional mengonfirmasi diterima dengan No. SJ principal')));
+});

@@ -306,7 +306,7 @@ export class DashboardService {
       }
       case 'FINANCE': {
         const ti = await this.one(
-          sql`select count(*)::int as n from sales_orders where state = 'sale' and invoice_status in ('to_invoice','partial')`,
+          sql`select count(*)::int as n from sales_orders where state = 'sale' and invoice_status = 'to_invoice'`,
         );
         const od = await overdue();
         const bills = await this.one(

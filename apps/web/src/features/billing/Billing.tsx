@@ -19,7 +19,7 @@ import { MailOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useCan } from '../../app/auth';
 import { useFetch, useQueryState } from '../../shared/hooks';
-import { api, idr, nf, openFile, qf, rp, run, tgl, today } from '../../shared/lib';
+import { api, idr, nf, openFile, printThen, qf, rp, run, tgl, today } from '../../shared/lib';
 import { PaymentHistory } from '../sales/PaymentHistory';
 import { EmailTag, LABEL, emptyText, PageHead, Pill, RelatedBar, SearchBar, StatusBar } from '../../shared/ui';
 import { GroupSelect, groupCols, groupRows } from '../../shared/ui';
@@ -576,6 +576,12 @@ export function InvoiceDetail({ type }: { type: 'invoice' | 'bill' }) {
   };
   const cust = e.moveType.startsWith('out_');
   const base = type === 'bill' ? '/pengadaan/tagihan' : '/penagihan';
+  // invoice pelanggan dicetak dulu (tanda cetak di server) sebelum Posting
+  const needPrint = e.moveType === 'out_invoice' && e.state === 'draft' && !e.mtppPrintedDate;
+  const print = async () => {
+    const ok = await printThen(needPrint ? () => api.post(`/invoices/${id}/print`, {}) : null, `/invoices/${id}/pdf`);
+    if (ok && needPrint) reload();
+  };
   const product = (e.lines || []).filter((l: any) => l.displayType === 'product');
   return (
     <>
@@ -587,7 +593,9 @@ export function InvoiceDetail({ type }: { type: 'invoice' | 'bill' }) {
       <div className="toolbar">
         {e.state === 'draft' && can(menu, 'write') && (
           <Button
-            type="primary"
+            type={needPrint ? 'default' : 'primary'}
+            disabled={needPrint}
+            title={needPrint ? 'Cetak invoice dulu' : undefined}
             onClick={() => act('post', cust ? 'Invoice diposting, jurnal dibuat' : 'Tagihan diposting, jurnal dibuat')}
           >
             Posting
@@ -606,7 +614,8 @@ export function InvoiceDetail({ type }: { type: 'invoice' | 'bill' }) {
             Kirim Email
           </Button>
         )}
-        {e.canInstall && can('penagihan', 'create') && (
+        {/* jadwal yang sudah disetujui beku; diganti hanya dengan membatalkan jadwal dulu */}
+        {e.canInstall && can('penagihan', 'create') && e.installments?.state !== 'approved' && (
           <Button onClick={() => setInstOpen(true)}>{e.installments?.state ? 'Ubah Cicilan' : 'Atur Cicilan'}</Button>
         )}
         {cust && e.dueState && e.dueState !== 'lunas' && can('penagihan', 'write') && (
@@ -615,7 +624,11 @@ export function InvoiceDetail({ type }: { type: 'invoice' | 'bill' }) {
           </Button>
         )}
         {cust && (
-          <Button icon={<PrinterOutlined />} onClick={() => openFile(`/invoices/${id}/pdf`)}>
+          <Button
+            type={needPrint && can(menu, 'write') ? 'primary' : 'default'}
+            icon={<PrinterOutlined />}
+            onClick={print}
+          >
             Cetak
           </Button>
         )}
@@ -674,6 +687,15 @@ export function InvoiceDetail({ type }: { type: 'invoice' | 'bill' }) {
           }
         />
       </div>
+      {needPrint && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="Cetak invoice dulu"
+          description="Tombol Posting aktif setelah invoice dicetak dan diperiksa."
+        />
+      )}
       <RelatedBar
         items={[
           {
@@ -936,10 +958,12 @@ export function InvoiceDetail({ type }: { type: 'invoice' | 'bill' }) {
           proof={cust}
           max={Number(e.amountResidual)}
           // cicilan yang disetujui: nominal awal = sisa termin terlama yang belum lunas
-          initial={
+          term={
             e.installments?.state === 'approved'
-              ? Number((e.installments.rows || []).find((x: any) => Number(x.open) > 0.5)?.open || 0)
-              : undefined
+              ? ((e.installments.rows || [])
+                  .filter((x: any) => Number(x.open) > 0.5)
+                  .map((x: any) => ({ sequence: x.sequence, open: Number(x.open) }))[0] ?? null)
+              : null
           }
           onClose={(ok) => {
             setPayOpen(false);

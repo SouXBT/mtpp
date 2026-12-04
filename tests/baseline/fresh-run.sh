@@ -18,7 +18,7 @@ node "$FLOWS/validation-flow.mjs" >"$LOG/validation.txt" 2>&1 && echo "validatio
 # sesudah rekaman, supaya rekaman pembanding tidak berubah
 node "$FLOWS/collection-flow.mjs" >"$LOG/collection.txt" 2>&1 && echo "collection ok" || { echo "collection GAGAL"; grep -a "✗" "$LOG/collection.txt"; tail -3 "$LOG/collection.txt"; fail=1; }
 if [ "${SKIP_E2E:-}" != "1" ]; then
-  for s in nav-audit page-audit alur-po-pelanggan alur-surat-jalan alur-berikutnya; do
+  for s in nav-audit page-audit alur-po-pelanggan alur-surat-jalan alur-berikutnya alur-stok; do
     node "$E2E/$s.mjs" >"$LOG/$s.txt" 2>&1 && echo "$s ok" || { echo "$s GAGAL"; tail -5 "$LOG/$s.txt"; fail=1; }
   done
 fi

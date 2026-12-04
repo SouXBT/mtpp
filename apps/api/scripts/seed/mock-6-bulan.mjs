@@ -47,6 +47,9 @@ const workday = (s) => {
 };
 
 async function call(token, method, path, body, day) {
+  // surat jalan gudang dan invoice pelanggan dicetak dulu sebelum Kirim/Posting (tanda cetak di server)
+  const pr = method === 'POST' && /^\/(transfers|invoices)\/(\d+)\/(validate|post)$/.exec(path);
+  if (pr) await call(token, 'POST', `/${pr[1]}/${pr[2]}/print`, {}, day);
   const headers = { Authorization: `Bearer ${token}` };
   if (day) headers['x-mock-date'] = day;
   let payload;
@@ -736,6 +739,30 @@ projectOrder(
   ],
   30,
 );
+
+// ---------------------------------------------------------------- kasus rugi: harga jual di bawah harga pokok
+// harga khusus untuk menghabiskan stok panel lama (60% harga daftar, harga beli contoh sekitar 80% harga daftar):
+// margin minus terlihat merah di laporan margin dan di sales order
+at(workday(addDays(START, 45)), 'pesanan rugi', async (d) => {
+  const cust = regular.find((c) => c.name === 'PT Wijaya Karya Instalasi') || regular[0];
+  const p = byCode('PNL-KAPASITOR');
+  const ref = `${MARK}PO-${String(++refNo).padStart(4, '0')}`;
+  const q = await call(
+    S,
+    'POST',
+    '/sales-orders',
+    {
+      partnerId: cust.id,
+      clientOrderRef: `${ref} harga khusus (rugi)`,
+      lines: [{ productId: p.id, productUomQty: 1, priceUnit: Math.round(Number(p.listPrice) * 0.6) }],
+    },
+    d,
+  );
+  count('penawaran');
+  count('pesanan rugi (margin minus)');
+  await call(S, 'POST', `/sales-orders/${q.id}/send`, {}, d);
+  at(workday(addDays(d, 2)), 'konfirmasi rugi', (d2) => confirmOrder(d2, q.id, cust, false));
+});
 
 // ---------------------------------------------------------------- beban operasional bulanan dari MTPP Finance
 // akun yang belum ada di bagan akun ditambahkan; dibayar lewat bank pada tanggalnya

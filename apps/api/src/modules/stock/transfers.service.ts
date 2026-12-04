@@ -447,6 +447,20 @@ export class TransfersService {
     return this.get(id);
   }
 
+  // Cetak surat jalan: tanda cetak menjadi syarat Kirim (barang keluar), supaya surat jalan fisik ikut bersama barang.
+  // Cetak ulang tidak mengubah tanda cetak pertama.
+  async markPrinted(u: AuthUser, id: number) {
+    const t: any = await this.get(id);
+    if (t.kind === 'outgoing' && !t.dropship && !t.mtppPrintedDate) {
+      await this.db.stockTransfers.updateMany({
+        where: { id, mtppPrintedDate: null },
+        data: { mtppPrintedDate: nowDate() },
+      });
+      await this.chatter.log(MODEL, id, u.id, 'Surat jalan dicetak', []);
+    }
+    return this.get(id);
+  }
+
   async validate(u: AuthUser, id: number, b: any = {}) {
     const head = must(await this.db.stockTransfers.findFirst({ where: { id: id } }), 'Dokumen');
     // kuantitas isian diperiksa dulu dan baru disimpan bersama validasi, sehingga validasi yang gagal
@@ -475,6 +489,9 @@ export class TransfersService {
         if (!t.moves.some((m: any) => m.id === mid)) fail('Baris barang tidak ditemukan pada dokumen ini');
       t.moves = t.moves.map((m: any) => (edits.has(m.id) ? { ...m, quantity: edits.get(m.id) } : m));
       if (t.kind === 'outgoing' && t.paymentBlock) fail(t.paymentBlock);
+      // surat jalan gudang dicetak dulu sebelum barang keluar (dropship memakai surat jalan principal)
+      if (t.kind === 'outgoing' && !t.dropship && !t.mtppPrintedDate)
+        fail('Cetak surat jalan dulu sebelum barang dikirim (Kirim)');
       // dropship: principal sudah mengirim; validasi = konfirmasi diterima pelanggan dengan No. SJ principal dan bukti
       const receipt = t.kind === 'outgoing' && t.dropship ? await this.checkReceipt(tx, t, b, true) : null;
       if (!t.moves.some((m: any) => Number(m.quantity) > 0)) fail('Isi kuantitas yang diterima atau dikirim');

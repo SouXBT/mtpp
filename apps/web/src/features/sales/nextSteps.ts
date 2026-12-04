@@ -9,7 +9,14 @@ interface Order {
   invoiceStatus?: string;
   invoices?: { id?: number; moveType: string; state: string; paymentState?: string }[];
   transfers?: { id?: number; code?: string; state: string; dropship?: boolean; mtppReceiptState?: string | null }[];
-  purchaseOrders?: { id?: number; name?: string; state: string; isDropship?: boolean }[];
+  purchaseOrders?: {
+    id?: number;
+    name?: string;
+    state: string;
+    isDropship?: boolean;
+    qtyOrdered?: number;
+    qtyReceived?: number;
+  }[];
   lines?: { mtppIsDropship?: boolean }[];
   creditHold?: { blocking?: boolean };
 }
@@ -34,7 +41,11 @@ export function nextStepItems(o: Order): Step[] {
   if (o.state === 'sale') {
     if ((o.shortage || []).some((x) => x.shortage > 0)) add('Berikutnya: Finance membuat PO Principal.', 'po');
     const waiting = (o.purchaseOrders || []).filter((p) => ['draft', 'sent', 'purchase'].includes(p.state));
-    const waitStock = waiting.filter((p) => !p.isDropship);
+    // menunggu barang = masih ada qty PO yang belum diterima; PO tetap berstatus Pesanan sampai ditagih,
+    // jadi status PO saja tidak cukup (barang yang sudah diterima semua tidak lagi ditunggu)
+    const notReceived = (p: { qtyOrdered?: number; qtyReceived?: number }) =>
+      p.qtyOrdered === undefined || Number(p.qtyReceived || 0) < Number(p.qtyOrdered) - 0.005;
+    const waitStock = waiting.filter((p) => !p.isDropship && notReceived(p));
     if (waitStock.length)
       add(
         `Menunggu barang dari principal (${waitStock.map((p) => p.name).join(', ')}); surat jalan untuk sisanya dibuat setelah barang diterima.`,
@@ -64,11 +75,19 @@ export function nextStepItems(o: Order): Step[] {
     else if (o.canDeliver && (o.readyItems || 0) > 0) add('Berikutnya: Operasional membuat surat jalan.', 'deliver');
     if (outs.some((t) => !t.dropship && ['draft', 'waiting', 'assigned'].includes(t.state)))
       add('Berikutnya: Operasional mengirim barang dengan surat jalan (Kirim).', 'validate');
-    if (outs.some((t) => t.dropship && ['draft', 'waiting', 'assigned'].includes(t.state)))
-      add(
-        'Principal mengirim barang langsung ke pelanggan. Berikutnya: setelah sampai, Operasional mengonfirmasi diterima dengan No. SJ principal dan bukti terima.',
-        'receive',
-      );
+    if (outs.some((t) => t.dropship && ['draft', 'waiting', 'assigned'].includes(t.state))) {
+      // pelanggan baru: Konfirmasi Diterima dropship ditolak sampai lunas (aturan yang sama di server)
+      if (o.partner?.mtppIsNewCustomer && !o.payment?.paidFull)
+        add(
+          'Principal mengirim barang langsung ke pelanggan. Konfirmasi Diterima baru dapat dilakukan setelah pelanggan baru melunasi sales order.',
+          'pay',
+        );
+      else
+        add(
+          'Principal mengirim barang langsung ke pelanggan. Berikutnya: setelah sampai, Operasional mengonfirmasi diterima dengan No. SJ principal dan bukti terima.',
+          'receive',
+        );
+    }
   }
   if (['sale', 'done'].includes(o.state)) {
     if (outs.some((t) => t.state === 'done' && t.mtppReceiptState === 'shipped'))

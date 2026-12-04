@@ -78,11 +78,13 @@ export class PurchasingService {
         include: {
           partner: { select: { name: true } },
           sale: { select: { name: true, partner: { select: { name: true } } } },
+          lines: { select: { productQty: true, qtyReceived: true } },
         },
         orderBy: { id: 'desc' },
       })
-    ).map(({ partner, sale, ...o }) => ({
-      o,
+    ).map(({ partner, sale, lines, ...o }) => ({
+      // barang masih ditunggu: ada qty yang belum diterima (PO tetap berstatus Pesanan sampai ditagih)
+      o: { ...o, waitingGoods: lines.some((l) => Number(l.qtyReceived) < Number(l.productQty) - 0.005) },
       partner: partner.name,
       sale: sale?.name ?? null,
       customer: sale?.partner?.name ?? null,
@@ -112,7 +114,7 @@ export class PurchasingService {
       })
     ).map(({ product, ...l }) => ({ l, code: product.defaultCode, uom: product.template.uom.name }));
     const transfers = await this.db.stockTransfers.findMany({
-      select: { id: true, name: true, state: true, scheduledDate: true },
+      select: { id: true, name: true, state: true, scheduledDate: true, dateDone: true },
       where: { purchaseId: id },
       orderBy: { id: 'asc' },
     });
@@ -121,13 +123,27 @@ export class PurchasingService {
       orderBy: { id: 'asc' },
     });
     const dest = o.destAddressId ? await this.db.partners.findFirst({ where: { id: o.destAddressId } }) : null;
+    // stok bebas di gudang PO dan sisa kebutuhan baris SO yang dipesan: ditampilkan di samping qty pesan
+    const stock = o.warehouseId && !o.isDropship ? await this.stock.overview({ warehouseId: o.warehouseId }) : [];
+    const soLines = await this.db.salesOrderLines.findMany({
+      where: { id: { in: lines.map((r) => r.l.mtppSaleLineId).filter(Boolean) } },
+      select: { id: true, productUomQty: true, qtyDelivered: true },
+    });
+    const info = (l: any) => {
+      const st = stock.find((x: any) => x.productId === l.productId);
+      const so = soLines.find((x) => x.id === l.mtppSaleLineId);
+      return {
+        stockFree: o.isDropship ? null : round2(Number(st?.free ?? 0)),
+        soNeed: so ? round2(Math.max(0, Number(so.productUomQty) - Number(so.qtyDelivered))) : null,
+      };
+    };
     return {
       ...o,
       dp: await this.dpInfo(o),
       customerPayBlock: ['draft', 'sent'].includes(o.state) ? await this.customerPayBlock(o) : null,
       stateLabel: PO_STATE[o.state],
       destAddress: dest,
-      lines: lines.map((r) => ({ ...r.l, code: r.code, uom: r.uom })),
+      lines: lines.map((r) => ({ ...r.l, code: r.code, uom: r.uom, ...info(r.l) })),
       transfers,
       bills,
       emailStatus: await this.email.lastStatus(MODEL, id),

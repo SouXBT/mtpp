@@ -26,6 +26,9 @@ export class TransfersController {
   ) {
     return this.tr.update(u, id, b);
   }
+  @Post(':id/print') @Perm('gudang', 'write') print(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.tr.markPrinted(u, id);
+  }
   @Post(':id/ready') @Perm('gudang', 'write') ready(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
     return this.tr.ready(u, id);
   }

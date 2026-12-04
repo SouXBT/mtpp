@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCan } from '../../app/auth';
 import { useFetch, useQueryState } from '../../shared/hooks';
-import { api, openFile, qf, run, tgl, tglJam } from '../../shared/lib';
+import { api, openFile, printThen, qf, run, tgl, tglJam } from '../../shared/lib';
 import { LABEL, emptyText, PageHead, Pill, RelatedBar, SearchBar, StatusBar } from '../../shared/ui';
 import { ReplenishButton, minStatusText, useMinStatus } from '../purchasing/Replenish';
 import { GroupSelect, groupCols, groupRows } from '../../shared/ui';
@@ -105,12 +105,29 @@ export function StockOverview() {
             },
             { title: 'Gudang principal', dataIndex: 'warehouse' },
             { title: 'Stok fisik', dataIndex: 'physical', align: 'center', render: qf },
-            { title: 'Stok terikat', dataIndex: 'reserved', align: 'center', render: qf },
+            {
+              title: 'Terikat SO',
+              children: [
+                { title: 'Siap kirim', dataIndex: 'readyQty', align: 'center', render: (v: any) => (v ? qf(v) : '-') },
+                {
+                  title: 'Inden',
+                  dataIndex: 'inden',
+                  align: 'center',
+                  render: (v: any) => (v ? <span className="loss">{qf(v)}</span> : '-'),
+                },
+              ],
+            },
             {
               title: 'Stok bebas',
               dataIndex: 'free',
               align: 'center',
               render: (v) => <b className={v < 0 ? 'loss' : ''}>{qf(v)}</b>,
+            },
+            {
+              title: 'Dalam pemesanan',
+              dataIndex: 'incoming',
+              align: 'center',
+              render: (v: any) => (v ? <span title="PO principal yang barangnya belum diterima">{qf(v)}</span> : '-'),
             },
             { title: 'Stok minimum', dataIndex: 'minQty', align: 'center', render: (v) => (v == null ? '-' : qf(v)) },
             { title: 'Satuan', dataIndex: 'uom' },
@@ -119,8 +136,10 @@ export function StockOverview() {
         />
       </div>
       <div className="note">
-        Stok bebas = stok fisik dikurangi stok terikat sales order yang belum dikirim. Persediaan memakai metode
-        periodik sehingga mutasi stok tidak membuat jurnal.
+        Stok bebas = stok fisik dikurangi stok terikat sales order yang belum dikirim. Terikat SO dibagi menjadi Siap
+        kirim (sudah ada di gudang) dan Inden (menunggu barang dari principal). Dalam pemesanan = barang PO principal
+        yang belum diterima; stok fisik baru bertambah saat Operasional memvalidasi Penerimaan Barang, bukan saat PO
+        dikonfirmasi. Persediaan memakai metode periodik sehingga mutasi stok tidak membuat jurnal.
       </div>
     </>
   );
@@ -303,7 +322,20 @@ export function ReadyToShipList() {
             },
             { title: 'Tanggal konfirmasi', dataIndex: 'dateConfirm', render: tgl },
             { title: 'Rencana kirim', dataIndex: 'commitmentDate', render: tgl },
-            { title: 'Produk siap', dataIndex: 'items', align: 'right' },
+            { title: 'Produk siap kirim', dataIndex: 'items', align: 'right' },
+            {
+              title: 'Produk inden',
+              dataIndex: 'indenItems',
+              align: 'right',
+              render: (v: any) =>
+                v ? (
+                  <span className="loss" title="Masih menunggu barang dari principal; dikirim menyusul">
+                    {v} (menyusul)
+                  </span>
+                ) : (
+                  '-'
+                ),
+            },
             ...(can('gudang', 'create')
               ? [
                   {
@@ -373,6 +405,15 @@ export function TransferDetail() {
   };
   const incoming = t.kind === 'incoming';
   const outGudang = t.kind === 'outgoing' && !t.dropship;
+  // surat jalan gudang dicetak dulu (tanda cetak di server) sebelum Kirim
+  const needPrint = outGudang && open && !t.mtppPrintedDate;
+  const print = async () => {
+    const ok = await printThen(
+      outGudang && open ? () => api.post(`/transfers/${id}/print`, {}) : null,
+      `/transfers/${id}/pdf`,
+    );
+    if (ok && needPrint) reload();
+  };
   const partial = t.moves.some((m: any) => Number(m.quantity) < Number(m.productUomQty));
   // penerimaan barang: Validasi. Surat jalan gudang: Kirim (barang keluar) lalu Konfirmasi Diterima.
   // Dropship: langsung Konfirmasi Diterima (No. SJ principal dan bukti terima).
@@ -435,7 +476,12 @@ export function TransferDetail() {
           </Button>
         )}
         {w && !t.dropship && (
-          <Button type={dirty ? 'default' : 'primary'} onClick={validate} disabled={!!t.paymentBlock}>
+          <Button
+            type={dirty || needPrint ? 'default' : 'primary'}
+            onClick={validate}
+            disabled={!!t.paymentBlock || needPrint}
+            title={needPrint ? 'Cetak surat jalan dulu' : undefined}
+          >
             {incoming ? 'Validasi' : 'Kirim (barang keluar)'}
           </Button>
         )}
@@ -454,7 +500,13 @@ export function TransferDetail() {
             Lengkapi Bukti Terima
           </Button>
         )}
-        <Button icon={<PrinterOutlined />} onClick={() => openFile(`/transfers/${id}/pdf`)}>
+        <Button
+          type={needPrint && w && !t.paymentBlock ? 'primary' : 'default'}
+          icon={<PrinterOutlined />}
+          onClick={print}
+          disabled={dirty}
+          title={dirty ? 'Simpan perubahan dulu supaya surat jalan yang dicetak sesuai' : undefined}
+        >
           {incoming ? 'Cetak bukti penerimaan' : 'Cetak surat jalan (3 lembar)'}
         </Button>
         {open && can('gudang', 'delete') && (
@@ -521,6 +573,15 @@ export function TransferDetail() {
           },
         ]}
       />
+      {!t.paymentBlock && needPrint && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Cetak surat jalan dulu"
+          description="Tombol Kirim (barang keluar) aktif setelah surat jalan dicetak, supaya lembar surat jalan ikut bersama barang."
+        />
+      )}
       {t.paymentBlock && <Alert type="warning" showIcon style={{ marginBottom: 16 }} message={t.paymentBlock} />}
       {awaitingReceipt && (
         <Alert

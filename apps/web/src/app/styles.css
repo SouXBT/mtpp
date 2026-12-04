@@ -101,3 +101,7 @@ a { color: var(--primary); text-decoration: none; }
 /* layar sempit: tabel menggeser di dalam kartunya, bukan melebarkan halaman */
 .ant-table-content { overflow-x: auto; }
 .page { min-width: 0; }
+
+/* Buku Besar: angka rata kanan dengan lebar digit seragam, baris saldo awal dan akhir tebal */
+.ledger .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger .ledger-total > td { background: var(--soft, #faf5f4) !important; font-weight: 600; }

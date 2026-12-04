@@ -65,6 +65,7 @@ model JournalEntries {
   createDate           DateTime              @default(now()) @map("create_date") @db.Timestamp(6)
   writeUid             Int?                  @map("write_uid")
   writeDate            DateTime              @default(now()) @map("write_date") @db.Timestamp(6)
+  mtppPrintedDate      DateTime?             @map("mtpp_printed_date") @db.Timestamp(6)
   journal              Journals              @relation("journalEntries_journalId", fields: [journalId], references: [id], map: "journal_entries_journal_id_journals_id_fk", onDelete: NoAction, onUpdate: NoAction)
   partner              Partners?             @relation("journalEntries_partnerId", fields: [partnerId], references: [id], map: "journal_entries_partner_id_partners_id_fk", onDelete: NoAction, onUpdate: NoAction)
   sale                 SalesOrders?          @relation("journalEntries_saleId", fields: [saleId], references: [id], map: "journal_entries_mtpp_sale_order_id_sales_orders_id_fk", onDelete: NoAction, onUpdate: NoAction)

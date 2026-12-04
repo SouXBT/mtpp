@@ -322,20 +322,65 @@ export class SalesService {
       select: { id: true, name: true, state: true, paymentState: true, amountTotal: true, moveType: true },
       where: { AND: [{ saleId: id }, { moveType: { in: ['out_invoice', 'out_refund'] } }] },
     });
-    const pos: any[] = await this.db.purchaseOrders.findMany({
-      select: { id: true, name: true, state: true, isDropship: true },
-      where: { saleId: id },
-    });
+    const pos: any[] = (
+      await this.db.purchaseOrders.findMany({
+        select: {
+          id: true,
+          name: true,
+          state: true,
+          isDropship: true,
+          lines: { select: { productQty: true, qtyReceived: true } },
+        },
+        where: { saleId: id },
+      })
+    ).map(({ lines, ...p }: any) => ({
+      ...p,
+      // sisa barang yang belum diterima: dasar keterangan "menunggu barang dari principal" (bukan status PO,
+      // karena PO tetap berstatus Pesanan sampai ditagih walau barangnya sudah diterima semua)
+      qtyOrdered: round2(lines.reduce((a: number, l: any) => a + Number(l.productQty), 0)),
+      qtyReceived: round2(lines.reduce((a: number, l: any) => a + Number(l.qtyReceived), 0)),
+    }));
     // PO dropship: uang muka ke principal sudah dibayar (kartu Alur dropship di detail SO)
     for (const p of pos) if (p.isDropship) p.dpPaid = (await purchaseAdvances(this.db, p.id)).paid > 0.005;
     const pay = await this.paid(id, o.amountTotal);
-    const ls = lines.map((r) => ({
+    // kolom stok per baris (penawaran dan SO terkonfirmasi): stok bebas, kurang, dan inden (sudah dipesan ke principal)
+    const short = o.state === 'sale' ? await this.shortage(id) : [];
+    const stockCols = async (l: any) => {
+      if (l.mtppIsDropship || !l.mtppWarehouseId) return { stockFree: null, stockShort: 0, stockInden: 0 };
+      if (o.state === 'sale') {
+        const x = short.find((r) => r.lineId === l.id);
+        // baris yang sudah terkirim semua tidak lagi membutuhkan stok
+        if (!x) return { stockFree: null, stockShort: 0, stockInden: 0 };
+        return {
+          stockFree: x.available,
+          stockShort: x.shortage,
+          stockInden: round2(Math.min(x.onOrder, Math.max(0, x.remaining - x.available))),
+        };
+      }
+      if (!['draft', 'sent'].includes(o.state)) return { stockFree: null, stockShort: 0, stockInden: 0 };
+      const free = round2(
+        (await this.stock.physical(l.productId, l.mtppWarehouseId)) -
+          (await this.stock.reserved(l.productId, l.mtppWarehouseId)),
+      );
+      return {
+        stockFree: free,
+        stockShort: round2(Math.max(0, Number(l.productUomQty) - Math.max(free, 0))),
+        stockInden: 0,
+      };
+    };
+    const cols = await Promise.all(lines.map((r) => stockCols(r.l)));
+    const ls = lines.map((r, i) => ({
+      ...cols[i],
       ...r.l,
       code: r.code,
       uom: r.uom,
       warehouse: r.warehouse,
       marginPercent: r.l.priceSubtotal ? round2((Number(r.l.margin) / Number(r.l.priceSubtotal)) * 100) : 0,
       costMissing: !Number(r.l.purchasePrice),
+      // harga jual di bawah harga pokok (margin minus): hanya penanda, harga pokok tetap disembunyikan dari Sales
+      belowCost:
+        Number(r.l.purchasePrice) > 0 &&
+        Number(r.l.priceSubtotal) < round2(Number(r.l.purchasePrice) * Number(r.l.productUomQty)) - 0.005,
     }));
     const costTotal = round2(ls.reduce((a, l) => a + Number(l.purchasePrice) * Number(l.productUomQty), 0));
     const marginTotal = round2(Number(o.amountUntaxed) - costTotal);
@@ -350,6 +395,7 @@ export class SalesService {
       costTotal,
       marginTotal,
       marginPercent: Number(o.amountUntaxed) ? round2((marginTotal / Number(o.amountUntaxed)) * 100) : 0,
+      hasLoss: ls.some((l) => l.belowCost),
       transfers,
       invoices,
       purchaseOrders: pos,
@@ -357,7 +403,7 @@ export class SalesService {
       emailStatus: await this.email.lastStatus(MODEL, id),
       canDeliver: o.state === 'sale' && (o.partner.mtppIsNewCustomer ? pay.paidFull : pay.dpMet) && !hold.blocking,
       deliverable: o.state === 'sale' && (await this.undelivered(id)).length > 0,
-      shortage: o.state === 'sale' ? await this.shortage(id) : [],
+      shortage: short,
       readyItems:
         o.state === 'sale' && (o.partner.mtppIsNewCustomer ? pay.paidFull : pay.dpMet) ? await this.readyItems(id) : 0,
     };
@@ -714,11 +760,20 @@ export class SalesService {
     });
     if (inv.length) fail('Sudah ada invoice yang diposting sehingga tidak dapat dibatalkan');
     // pesanan principal yang masih berjalan dan uang muka yang belum terpakai diselesaikan lebih dulu
-    const activePo = await this.db.purchaseOrders.findMany({
-      where: { saleId: id, state: { in: ['draft', 'sent', 'purchase'] } },
-      select: { name: true },
-    });
-    if (activePo.length) fail(`Batalkan PO Principal ${activePo.map((p) => p.name).join(', ')} dulu`);
+    // PO yang barangnya sudah diterima semua tidak menahan pembatalan (barangnya menjadi stok bebas); PO yang masih
+    // menunggu barang dibatalkan atau ditutup sisanya dulu
+    const activePo = (
+      await this.db.purchaseOrders.findMany({
+        where: { saleId: id, state: { in: ['draft', 'sent', 'purchase'] } },
+        select: { name: true, state: true, lines: { select: { productQty: true, qtyReceived: true } } },
+      })
+    ).filter(
+      (p) => p.state !== 'purchase' || p.lines.some((l) => Number(l.qtyReceived) < Number(l.productQty) - 0.005),
+    );
+    if (activePo.length)
+      fail(
+        `PO Principal ${activePo.map((p) => p.name).join(', ')} masih berjalan; batalkan PO atau tutup sisa barangnya dulu`,
+      );
     // uang muka yang belum terpakai tidak dikembalikan: hangus menjadi pendapatan lain-lain
     await this.db.$transaction((tx) => this.forfeitAdvances(tx, u, o));
     await this.db.stockTransfers.updateMany({
@@ -850,6 +905,15 @@ export class SalesService {
           ...this.row(o),
           items: short.length,
           shortage: round2(short.reduce((a, x) => a + x.shortage, 0)),
+          // per produk: kebutuhan, stok bebas, sudah dipesan, dan kurang (ditampilkan saat baris dibuka)
+          lines: short.map((x) => ({
+            lineId: x.lineId,
+            name: x.name,
+            remaining: x.remaining,
+            available: x.available,
+            onOrder: x.onOrder,
+            shortage: x.shortage,
+          })),
           paidAmount: (await salePayments(this.db, o.id)).amount,
         });
     }
@@ -870,7 +934,11 @@ export class SalesService {
       // tagihan lewat masa tenggang tanpa izin kirim Pimpinan: surat jalan pasti ditolak, jadi tidak ditampilkan
       if ((await this.creditHold(o)).blocking) continue;
       const items = await this.readyItems(o.id);
-      if (items) out.push({ ...this.row(o), items });
+      // baris yang sebagian atau seluruhnya masih menunggu barang dari principal (inden)
+      const indenItems = (await this.shortage(o.id)).filter(
+        (x) => !x.dropship && x.remaining > x.available + 0.005,
+      ).length;
+      if (items) out.push({ ...this.row(o), items, indenItems });
     }
     return out;
   }
@@ -954,7 +1022,7 @@ export class SalesService {
     u: AuthUser,
     id: number,
     b: {
-      mode: 'persen' | 'nominal' | 'lunas';
+      mode: 'persen' | 'lunas';
       percent?: number;
       amount?: number;
       note?: string;
@@ -979,17 +1047,30 @@ export class SalesService {
     const left = round2(total - paid);
     if (left < 1) fail('Sales order sudah lunas; proforma tidak diperlukan');
     let percent = Number(b.percent || 0),
-      amount = round2(Number(b.amount || 0));
-    if (!['persen', 'nominal', 'lunas'].includes(b.mode))
-      fail('Pilih uang muka (persen atau nominal) atau langsung lunas');
+      amount = 0;
+    // uang muka dipilih dalam persen; nominalnya dihitung sistem dan tidak diketik bebas
+    if (!['persen', 'lunas'].includes(b.mode)) fail('Pilih uang muka (persen) atau langsung lunas');
+    // uang muka beku: setelah proforma uang muka terbit, persennya tidak dapat dinaikkan atau diturunkan
+    const dpSet = !!o.mtppProformaNumber && o.mtppDpMode === 'persen' && Number(o.mtppDpPercent) > 0;
+    if (dpSet && b.mode === 'persen' && Math.abs(percent - Number(o.mtppDpPercent)) > 0.001)
+      fail(
+        `Uang muka sudah ditetapkan ${num(o.mtppDpPercent, 0)}% pada proforma ${o.mtppProformaNumber} dan tidak dapat diubah`,
+      );
+    if (!dpSet && b.mode === 'persen' && paid > 0.5)
+      fail('Uang muka sudah dibayar dan tidak dapat diubah; terbitkan proforma pelunasan sisa');
+    if (dpSet && b.mode === 'lunas' && paid <= 0.5)
+      fail(
+        `Proforma uang muka ${num(o.mtppDpPercent, 0)}% sudah terbit; proforma pelunasan sisa diterbitkan setelah uang muka dibayar`,
+      );
     // lunas: seluruh sisa pembayaran (sama dengan total bila belum ada pembayaran)
     if (b.mode === 'lunas') {
       amount = left;
       percent = total > 0 ? round2((left / total) * 100) : 100;
-    } else if (b.mode === 'persen') amount = round2((total * percent) / 100);
-    else percent = total > 0 ? round2((amount / total) * 100) : 0;
-    if (b.mode === 'persen' && (!(percent > 0) || percent > 100))
-      fail('Persen uang muka harus lebih dari 0 sampai 100');
+    } else {
+      if (!Number.isInteger(percent) || percent < 1 || percent > 99)
+        fail('Persen uang muka harus bilangan bulat 1 sampai 99');
+      amount = round2((total * percent) / 100);
+    }
     // paling sedikit Rp 1 dan tidak melebihi total sales order (tanpa toleransi)
     if (amount < 1 || amount > total + 0.009)
       fail('Nilai proforma harus paling sedikit Rp 1 dan tidak melebihi total sales order');

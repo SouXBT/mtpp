@@ -40,8 +40,16 @@ const confirmOverdraft = (text: string) =>
       onCancel: () => resolve(false),
     }),
   );
+// Setelah aksi yang mengubah data berhasil, semua useFetch yang sedang tampil (halaman, Beranda, lonceng) memuat
+// ulang diam-diam sehingga angka stok, kekurangan, dan status di halaman terkait ikut berubah tanpa muat ulang manual.
+export const DATA_CHANGED = 'mtpp:data-changed';
+const MUTATES = ['post', 'put', 'patch', 'delete'];
 api.interceptors.response.use(
-  (r) => r,
+  (r) => {
+    const m = String(r.config?.method || '').toLowerCase();
+    if (MUTATES.includes(m) && !String(r.config?.url).includes('/auth/')) window.dispatchEvent(new Event(DATA_CHANGED));
+    return r;
+  },
   async (e) => {
     if (e.response?.status === 401 && !String(e.config?.url).includes('/auth/login')) {
       setToken('');
@@ -81,6 +89,18 @@ export async function run(p: Promise<{ data: any }>, ok?: string): Promise<any> 
 export const fileUrl = (path: string) =>
   `/api${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(getToken())}`;
 export const openFile = (path: string) => window.open(fileUrl(path), '_blank');
+// Simpan tanda cetak di server lalu buka PDF. Tab dibuka saat klik (bukan setelah menunggu server) supaya tidak
+// diblokir sebagai pop-up; bila server menolak, tab ditutup lagi.
+export async function printThen(mark: (() => Promise<{ data: any }>) | null, path: string): Promise<boolean> {
+  const w = window.open('about:blank', '_blank');
+  if (mark && (await run(mark())) === undefined) {
+    w?.close();
+    return false;
+  }
+  if (w) w.location.href = fileUrl(path);
+  else openFile(path);
+  return true;
+}
 
 // pembayaran dikirim sebagai multipart supaya bukti transfer (field "file") ikut tersimpan
 export const paymentForm = (body: Record<string, any>, file?: File | null) => {

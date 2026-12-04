@@ -30,7 +30,7 @@ export class SendSalesOrderDto {
 }
 
 export class ProformaDto {
-  @IsText() mode!: 'persen' | 'nominal' | 'lunas';
+  @IsText() mode!: 'persen' | 'lunas';
   @IsNumeric() percent?: number;
   @IsNumeric() amount?: number;
   @IsText() note?: string;
