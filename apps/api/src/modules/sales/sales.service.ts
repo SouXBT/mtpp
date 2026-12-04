@@ -974,13 +974,18 @@ export class SalesService {
     if (!Number.isInteger(grace) || grace < PROFORMA_MIN_GRACE || grace > PROFORMA_MAX_GRACE)
       fail(`Masa tenggang proforma harus ${PROFORMA_MIN_GRACE} sampai ${PROFORMA_MAX_GRACE} hari`);
     const total = Number(o.amountTotal);
+    // yang sudah dibayar (uang muka dan pembayaran invoice): proforma hanya menagih sisanya
+    const paid = round2((await this.paid(id, total)).amount);
+    const left = round2(total - paid);
+    if (left < 1) fail('Sales order sudah lunas; proforma tidak diperlukan');
     let percent = Number(b.percent || 0),
       amount = round2(Number(b.amount || 0));
     if (!['persen', 'nominal', 'lunas'].includes(b.mode))
       fail('Pilih uang muka (persen atau nominal) atau langsung lunas');
+    // lunas: seluruh sisa pembayaran (sama dengan total bila belum ada pembayaran)
     if (b.mode === 'lunas') {
-      percent = 100;
-      amount = total;
+      amount = left;
+      percent = total > 0 ? round2((left / total) * 100) : 100;
     } else if (b.mode === 'persen') amount = round2((total * percent) / 100);
     else percent = total > 0 ? round2((amount / total) * 100) : 0;
     if (b.mode === 'persen' && (!(percent > 0) || percent > 100))
@@ -988,8 +993,10 @@ export class SalesService {
     // paling sedikit Rp 1 dan tidak melebihi total sales order (tanpa toleransi)
     if (amount < 1 || amount > total + 0.009)
       fail('Nilai proforma harus paling sedikit Rp 1 dan tidak melebihi total sales order');
+    if (amount > left + 0.009)
+      fail(`Nilai proforma ${rupiah(amount)} melebihi sisa pembayaran ${rupiah(left)}; pilih pelunasan sisa`);
     // uang muka: tanggal pelunasan sisa wajib disepakati
-    const partial = amount < total - 0.5;
+    const partial = amount < left - 0.5;
     const pDate = b.date || today();
     if (o.dateOrder && pDate < String(o.dateOrder)) fail('Tanggal proforma tidak boleh sebelum tanggal sales order');
     // pelanggan baru melunasi sisa pada tanggal yang disepakati; sisa pelanggan lama ditagih lewat invoice (term)
@@ -1001,6 +1008,7 @@ export class SalesService {
     // sisa dilunasi setelah batas bayar uang muka, bukan sebelumnya
     if (settle && String(settle) < dueDate)
       fail(`Tanggal pelunasan sisa tidak boleh sebelum batas bayar uang muka (${dueDate})`);
+    // proforma pelunasan sisa setelah uang muka: tanggal pelunasan yang disepakati tetap dipakai untuk keterlambatan
     return this.db.$transaction(async (tx) => {
       // dikunci dan dibaca ulang: penerbitan bersamaan memakai satu nomor PI, tanpa nomor yang terbuang
       await lockRow(tx, 'sales_orders', id);
@@ -1016,7 +1024,7 @@ export class SalesService {
           mtppDpPercent: percent,
           mtppDpAmount: amount,
           mtppProformaNote: b.note ?? o.mtppProformaNote,
-          mtppSettleDate: settle,
+          mtppSettleDate: settle ?? (paid > 0.5 && !partial ? o.mtppSettleDate : null),
           mtppProformaDueDate: dueDate,
         },
       });
@@ -1028,7 +1036,7 @@ export class SalesService {
         [{ field: 'Nilai proforma', old: Number(o.mtppDpAmount || 0), new: amount }],
         tx,
       );
-      return { number: nomor, percent, amount, dueDate, graceDays: grace };
+      return { number: nomor, percent, amount, paid, dueDate, graceDays: grace };
     });
   }
 
@@ -1078,6 +1086,9 @@ export class SalesService {
     };
     if (kind === 'proforma') {
       const bank = await this.settings.get('bank');
+      // proforma pelunasan setelah uang muka: yang diminta adalah sisa, jadi selisihnya sudah dibayar saat diterbitkan
+      const paidBefore =
+        o.mtppDpMode === 'lunas' ? round2(Number(o.amountTotal) - Number(o.mtppDpAmount || o.amountTotal)) : 0;
       return {
         ...base,
         title: 'PROFORMA INVOICE',
@@ -1092,7 +1103,9 @@ export class SalesService {
             'Pembayaran',
             'Payment',
             o.mtppDpMode === 'lunas'
-              ? 'Pelunasan penuh'
+              ? paidBefore > 0.5
+                ? 'Pelunasan sisa pembayaran'
+                : 'Pelunasan penuh'
               : o.mtppDpMode === 'persen'
                 ? `Uang muka ${num(o.mtppDpPercent, 0)}% dari total`
                 : 'Uang muka nominal tetap',
@@ -1101,7 +1114,11 @@ export class SalesService {
             ? [['Pelunasan paling lambat', 'Balance due by', tglIndo(o.mtppSettleDate)]]
             : []),
         ] as any,
-        totals: [...base.totals, ['Jumlah yang diminta / Amount due', rupiah(o.mtppDpAmount)]] as any,
+        totals: [
+          ...base.totals,
+          ...(paidBefore > 0.5 ? [['Sudah dibayar / Paid', rupiah(paidBefore)]] : []),
+          ['Jumlah yang diminta / Amount due', rupiah(o.mtppDpAmount)],
+        ] as any,
         words: terbilang(Number(o.mtppDpAmount)),
         wordsEn: terbilangEn(Number(o.mtppDpAmount)),
         terms: [

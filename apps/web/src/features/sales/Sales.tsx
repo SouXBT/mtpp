@@ -1371,6 +1371,10 @@ function Related({ o }: { o: any }) {
 function ProformaModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void }) {
   const { settings } = useAuth();
   const total = Number(o.amountTotal);
+  // yang sudah dibayar (uang muka): proforma berikutnya menagih sisa pembayaran, bukan uang muka lagi
+  const paid = Number(o.payment?.amount || 0);
+  const left = Math.max(0, Math.round((total - paid) * 100) / 100);
+  const hasPaid = paid > 0.5;
   // masa tenggang proforma: bawaan 7 hari dari Pengaturan, paling sedikit 7 hari, boleh diatur lebih lama
   // proforma yang diterbitkan ulang memakai masa tenggang sebelumnya; proforma baru memakai bawaan Pengaturan
   const prevGrace =
@@ -1380,7 +1384,7 @@ function ProformaModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void
   const [graceDays, setGraceDays] = useState<number>(
     prevGrace && prevGrace >= 7 && prevGrace <= 90 ? prevGrace : Number(settings?.collection?.proformaGraceDays ?? 7),
   );
-  const [mode, setMode] = useState<'persen' | 'nominal' | 'lunas'>(o.mtppDpMode || 'persen');
+  const [mode, setMode] = useState<'persen' | 'nominal' | 'lunas'>(hasPaid ? 'lunas' : o.mtppDpMode || 'persen');
   const [settleDate, setSettleDate] = useState<string>(o.mtppSettleDate || dayjs().add(14, 'day').format('YYYY-MM-DD'));
   const issued = !!o.mtppProformaNumber;
   const dpDefault = Number(settings?.collection?.dpPercent ?? 30);
@@ -1388,8 +1392,10 @@ function ProformaModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void
   const [amount, setAmount] = useState<number>(
     issued ? Number(o.mtppDpAmount ?? 0) : Math.round((total * dpDefault) / 100),
   );
-  const [note, setNote] = useState(o.mtppProformaNote || '');
-  const [date, setDate] = useState(o.mtppProformaDate || today());
+  // catatan proforma uang muka sebelumnya tidak dibawa ke proforma pelunasan sisa
+  const [note, setNote] = useState(hasPaid && o.mtppDpMode !== 'lunas' ? '' : o.mtppProformaNote || '');
+  // tanggal proforma baru (pelunasan) hari ini; terbit ulang dengan mode yang sama memakai tanggal sebelumnya
+  const [date, setDate] = useState(hasPaid && o.mtppDpMode !== 'lunas' ? today() : o.mtppProformaDate || today());
   const issue = async (send: boolean) => {
     const r = await run(
       api.post(`/sales-orders/${o.id}/proforma`, {
@@ -1432,6 +1438,12 @@ function ProformaModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void
         <Descriptions.Item label="Total pesanan">
           <b>{rp(total)}</b>
         </Descriptions.Item>
+        {hasPaid && <Descriptions.Item label="Sudah dibayar">{rp(paid)}</Descriptions.Item>}
+        {hasPaid && (
+          <Descriptions.Item label="Sisa pembayaran">
+            <b>{rp(left)}</b>
+          </Descriptions.Item>
+        )}
       </Descriptions>
       <Radio.Group
         value={mode}
@@ -1441,15 +1453,20 @@ function ProformaModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void
         options={[
           { value: 'persen', label: 'Uang muka (persen)' },
           { value: 'nominal', label: 'Uang muka (nominal)' },
-          { value: 'lunas', label: 'Langsung lunas' },
+          { value: 'lunas', label: hasPaid ? 'Pelunasan sisa' : 'Langsung lunas' },
         ]}
         style={{ marginBottom: 16 }}
       />
-      {mode === 'lunas' && (
-        <p className="muted">
-          Pelanggan diminta melunasi seluruh nilai sales order <b>{rp(total)}</b> sekaligus.
-        </p>
-      )}
+      {mode === 'lunas' &&
+        (hasPaid ? (
+          <p className="muted">
+            Uang muka {rp(paid)} sudah dibayar. Pelanggan diminta melunasi sisa pembayaran <b>{rp(left)}</b>.
+          </p>
+        ) : (
+          <p className="muted">
+            Pelanggan diminta melunasi seluruh nilai sales order <b>{rp(total)}</b> sekaligus.
+          </p>
+        ))}
       <Row gutter={12}>
         <Col span={10}>
           <div className="muted">Persen</div>
@@ -1471,7 +1488,7 @@ function ProformaModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void
           <InputNumber
             disabled={mode !== 'nominal'}
             min={0}
-            max={total}
+            max={left}
             style={{ width: '100%' }}
             value={amount}
             formatter={(x) => Number(x || 0).toLocaleString('id-ID')}

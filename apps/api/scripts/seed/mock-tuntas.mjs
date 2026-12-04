@@ -33,7 +33,7 @@ async function call(token, method, path, body) {
   return j;
 }
 const login = async (u) => (await call('', 'POST', '/auth/login', { login: `${u}@mtpp.co.id`, password: PASS })).token;
-const [P, A, S, O, F] = await Promise.all(['pimpinan', 'admin', 'sales', 'operasional', 'finance'].map(login));
+const [S, O, F] = await Promise.all(['sales', 'operasional', 'finance'].map(login));
 const log = (...a) => console.log(' ', ...a);
 const proof = (t, name) => {
   const fd = new FormData();

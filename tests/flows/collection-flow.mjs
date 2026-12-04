@@ -311,6 +311,21 @@ ok(
   n1d.mtppSettleDate === day(10) && !n1d.payment.paidFull,
   `DP dicatat; pelunasan paling lambat ${n1d.mtppSettleDate}`,
 );
+// proforma setelah uang muka dibayar: menagih sisa pembayaran, bukan uang muka atau total SO lagi
+const pl = await call(F, 'POST', `/sales-orders/${n1.id}/proforma`, { mode: 'lunas' });
+n1d = await call(S, 'GET', `/sales-orders/${n1.id}`);
+ok(
+  near(pl.amount, tot - dp) && near(n1d.mtppDpAmount, tot - dp) && n1d.mtppDpMode === 'lunas',
+  `proforma pelunasan menagih sisa ${pl.amount} (total ${tot}, sudah dibayar ${dp})`,
+);
+const plPdf = await call(F, 'GET', `/sales-orders/${n1.id}/pdf?kind=proforma`, undefined, true);
+ok(plPdf.ok, 'PDF proforma pelunasan sisa');
+await expectFail(
+  call(F, 'POST', `/sales-orders/${n1.id}/proforma`, { mode: 'persen', percent: 80, settleDate: day(10) }),
+  400,
+  'proforma uang muka melebihi sisa pembayaran',
+  /melebihi sisa/,
+);
 await expectFail(
   call(F, 'POST', '/payments', { saleId: n1.id, amount: 1000, kind: 'lunas' }),
   400,
@@ -320,6 +335,12 @@ await expectFail(
 await call(F, 'POST', '/payments', { saleId: n1.id, amount: tot - dp, kind: 'lunas' });
 n1d = await call(S, 'GET', `/sales-orders/${n1.id}`);
 ok(n1d.payment.paidFull, 'pelunasan mencatat SO lunas');
+await expectFail(
+  call(F, 'POST', `/sales-orders/${n1.id}/proforma`, { mode: 'lunas' }),
+  400,
+  'proforma untuk SO yang sudah lunas',
+  /sudah lunas/,
+);
 const n2 = await newOrder(1);
 await call(F, 'POST', `/sales-orders/${n2.id}/proforma`, { mode: 'lunas' });
 const n2d = await call(S, 'GET', `/sales-orders/${n2.id}`);
