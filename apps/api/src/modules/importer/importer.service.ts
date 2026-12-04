@@ -5,6 +5,7 @@ import * as ExcelJS from 'exceljs';
 import { DB, Db } from '../../db/db.module';
 import { AuthUser } from '../../shared/auth';
 import { round2, today } from '../../shared/util';
+import { nowDate } from '../../shared/clock';
 import { StockService } from '../stock/stock.service';
 import { JournalService } from '../accounting/journal.service';
 import { createWarehouse } from '../../shared/warehouse';
@@ -195,7 +196,9 @@ export class ImporterService {
     const wb = new ExcelJS.Workbook();
     if (/\.csv$/i.test(file.originalname)) {
       const { Readable } = await import('stream');
-      await wb.csv.read(Readable.from(file.buffer.toString('utf8')));
+      // tanggal dibiarkan sebagai teks dan diurai parseDate: pengurai tanggal ExcelJS memakai tengah malam waktu
+      // lokal (WIB), sehingga toISOString memundurkannya sehari, dan membaca 05-06-2026 sebagai format Amerika
+      await wb.csv.read(Readable.from(file.buffer.toString('utf8')), { dateFormats: [] } as any);
     } else await wb.xlsx.load(file.buffer as any);
     const ws = wb.worksheets[0];
     const rows: any[][] = [];
@@ -472,6 +475,7 @@ export class ImporterService {
             productUomQty: v.qty,
             quantity: v.qty,
             state: 'done',
+            date: nowDate(),
           },
         });
         return;

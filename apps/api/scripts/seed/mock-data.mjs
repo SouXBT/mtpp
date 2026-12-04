@@ -3,9 +3,11 @@
 // Trafindo dan Schneider diambil dari data contoh MTPP Finance (pembukuan-mtpp).
 // Jalankan (hanya stack uji): API=http://localhost:8081/api node apps/api/scripts/seed/mock-data.mjs
 // Untuk data 6 bulan: KATALOG_SAJA=1 lebih dulu, lalu mock-6-bulan.mjs
+// TANGGAL=YYYY-MM-DD: semua request memakai tanggal simulasi itu (x-mock-date), mis. stok awal per akhir tahun lalu
 // Skrip ini menulis data dan menolak berjalan dua kali pada database yang sama.
 const API = process.env.API || 'http://localhost:8081/api';
 const PASS = process.env.DEMO_PASSWORD || 'mtpp12345';
+const MOCK = process.env.TANGGAL ? { 'x-mock-date': process.env.TANGGAL } : {};
 
 // pembayaran pelanggan wajib disertai bukti transfer: kirim sebagai multipart dengan berkas contoh
 const withProof = (method, path, body) => {
@@ -23,7 +25,7 @@ const withProof = (method, path, body) => {
 
 async function call(token, method, path, body) {
   body = withProof(method, path, body);
-  const headers = { Authorization: `Bearer ${token}` };
+  const headers = { Authorization: `Bearer ${token}`, ...MOCK };
   let payload;
   if (body instanceof FormData) payload = body;
   else if (body !== undefined) {
@@ -74,7 +76,7 @@ async function importRows(token, kind, rows) {
   form.append('file', new Blob([csv], { type: 'text/csv' }), `${kind}.csv`);
   const r = await fetch(`${API}/import/${kind}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, ...MOCK },
     body: form,
   });
   const j = await r.json();

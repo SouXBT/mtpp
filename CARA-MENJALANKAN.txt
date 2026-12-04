@@ -73,6 +73,19 @@ contoh. Harga dan stoknya bukan data sungguhan.
 Skrip menolak berjalan dua kali pada database yang sama.
 Skrip memerlukan akun dan pelanggan contoh dari bagian 2 (SEED_DEMO jangan false).
 
+Data contoh dari awal tahun sampai hari ini (semua lunas, stok minimal stok minimum + 3)
+dibuat di stack uji :8081, lalu disimpan ke ~/Downloads/mtpp-data-<awal>-sd-<akhir>:
+    apps/api/scripts/seed/data-setahun.sh
+
+Memasangnya sebagai database utama. Cadangkan dulu seperti bagian 7, karena data yang
+ada sekarang DIGANTI. Ganti <folder> dengan folder hasil skrip di atas:
+    docker compose stop api
+    docker compose exec -T db psql -U mtpp -d postgres -c "DROP DATABASE mtpp WITH (FORCE);" -c "CREATE DATABASE mtpp;"
+    docker compose exec -T db pg_restore -U mtpp -d mtpp --no-owner < <folder>/mtpp.dump
+    docker run --rm -v mtpp-nav_storage:/src:ro -v mtpp_storage:/dst -v <folder>/lampiran.txt:/f.txt:ro \
+      alpine sh -c 'while read f; do cp -p "/src/$f" "/dst/$f"; done < /f.txt'
+    docker compose start api
+
 
 6. MEMPERBARUI SETELAH KODE BERUBAH
 -----------------------------------

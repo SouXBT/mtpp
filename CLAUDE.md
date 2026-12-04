@@ -38,7 +38,7 @@ Schema change, from `apps/api`: edit `prisma/schema/*.prisma`, then `npm run db:
 
 ## Rules for working here
 
-- **Never run write scripts against the main database on `:8080`.** That covers `demo-flow`, `edge-flow`, `collection-flow`, `validation-flow`, the `alur-*` scripts, `mock-data` and `mock-6-bulan`. Only `nav-audit` is safe there (`BASE=http://localhost:8080`). The owner's test quotation `SO/MTPP/2026/11/0001` (`rdadad`, Rp 0) must stay unchanged.
+- **Never run write scripts against the main database on `:8080`.** That covers `demo-flow`, `edge-flow`, `collection-flow`, `validation-flow`, the `alur-*` scripts, `mock-data`, `mock-6-bulan` and `mock-tuntas`. Only `nav-audit` is safe there (`BASE=http://localhost:8080`). Since 2026-12-04 the main database holds the full-year sample data from `apps/api/scripts/seed/data-setahun.sh` (built on the test stack, then restored into main at the owner's request; see `CARA-MENJALANKAN.txt` section 5). The earlier database, with the owner's test quotation `SO/MTPP/2026/11/0001` (`rdadad`), is backed up in `~/Downloads/mtpp-backup/20261204-0831`.
 - **The test stack must be named `-p mtpp-nav`,** because `edge-flow` hardcodes it, and it runs on port 8081.
 - **Keep `docker-compose.yml` in the root and the folder name `mtpp`.** The compose project name comes from the folder, so changing either points at new, empty `mtpp_dbdata` and `mtpp_storage` volumes.
 - **`docker compose up -d --build` on the main stack applies pending migrations to the main database,** because the API image runs `prisma migrate deploy` at start. A failing migration keeps the API down.

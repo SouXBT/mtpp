@@ -1770,5 +1770,36 @@ await test('Saldo kas/bank minus: ditolak tanpa konfirmasi, diterima setelah dik
   );
 });
 
+await test('Impor: tanggal CSV dan tanggal stok awal', async () => {
+  const csv = (name, text) => {
+    const fd = new FormData();
+    fd.append('file', new Blob([text], { type: 'text/csv' }), name);
+    return fd;
+  };
+  // pratinjau tidak menyimpan apa pun; tanggal CSV dulu mundur sehari karena dibaca sebagai tengah malam WIB
+  const pv = await call(
+    A,
+    'POST',
+    '/import/opening_balance/preview',
+    csv('saldo.csv', 'account,debit,credit,date\n1-1200,1000,0,2025-12-31\n1-1100,1000,0,31/12/2025\n'),
+  );
+  check(
+    pv.sample[0][3] === '2025-12-31' && pv.sample[1][3] === '31/12/2025',
+    `tanggal saldo awal dibaca apa adanya → ${pv.sample[0][3]}, ${pv.sample[1][3]}`,
+  );
+  // stok awal mengikuti tanggal transaksi (x-mock-date di stack uji), bukan waktu server
+  const p = await newProduct();
+  const wh = (await call(O, 'GET', '/warehouses')).find((w) => w.partnerId === suppliers[0].id);
+  const r = await fetch(API + '/import/initial_stock', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${A}`, 'x-mock-date': '2026-01-02' },
+    body: csv('stok.csv', `code,warehouse,qty\n${p.code},${wh.name},5\n`),
+  }).then((x) => x.json());
+  check(r.imported === 1, `stok awal diimpor → ${JSON.stringify(r.errors ?? r)}`);
+  const mv = (await call(O, 'GET', `/stock/moves?productId=${p.id}`))[0];
+  const wibDay = (s) => new Date(Date.parse(s) + 7 * 3600e3).toISOString().slice(0, 10);
+  check(!!mv && wibDay(mv.date) === '2026-01-02', `tanggal mutasi stok awal mengikuti tanggal transaksi → ${mv?.date}`);
+});
+
 console.log(`\nRingkasan edge-flow: ${passed} lulus, ${failed} gagal`);
 process.exit(failed ? 1 : 0);
