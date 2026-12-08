@@ -126,6 +126,16 @@ export const COLLECTION_DEFAULTS = {
 export const dpNeeded = (total: number, percent: number) =>
   Math.round(((Number(total) * Number(percent)) / 100) * 100) / 100;
 
+// Syarat bayar pelanggan sebelum PO dropship diproses ke principal (dikirim, dibayari uang muka, dikonfirmasi; surat
+// jalan dropship dibuat saat konfirmasi): pelanggan baru melunasi sales order, pelanggan lama uang muka minimal
+export async function dropshipCustomerNeed(tx: any, so: { amountTotal: any; partnerId: number }) {
+  const total = Number(so.amountTotal);
+  const p = await tx.partners.findFirst({ where: { id: so.partnerId }, select: { mtppIsNewCustomer: true } });
+  if (p?.mtppIsNewCustomer) return { isNew: true, pct: 100, need: total, label: 'pelunasan pelanggan baru' };
+  const pct = Number((await collectionSettings(tx)).dpPercent) || 0;
+  return { isNew: false, pct, need: dpNeeded(total, pct), label: `uang muka pelanggan minimal ${pct}%` };
+}
+
 // PO pelanggan wajib bila total sales order mencapai batas minimal di Pengaturan
 export async function customerPoRequired(tx: any, total: number) {
   const min = Number((await collectionSettings(tx)).poMinAmount) || 0;

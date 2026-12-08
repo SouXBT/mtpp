@@ -7,7 +7,7 @@ import { SettingsService } from '../../shared/settings.service';
 import { ChatterService } from '../../shared/chatter.service';
 import { PdfService } from '../../shared/pdf.service';
 import { purchaseAdvances, refreshPurchase, salePayments } from '../../shared/status';
-import { collectionSettings, dpNeeded } from '../../shared/collection';
+import { dropshipCustomerNeed } from '../../shared/collection';
 import { lockKey, lockRow } from '../../shared/lock';
 import {
   addDays,
@@ -430,17 +430,20 @@ export class PurchasingService {
     };
   }
 
-  // PO dropship: principal mengirim langsung ke pelanggan, jadi uang muka pelanggan minimal (Pengaturan > Penagihan,
-  // bawaan 30%) ditagih sebelum PO dikirim atau dikonfirmasi ke principal, untuk pelanggan lama maupun baru.
-  // Pelanggan baru tetap harus lunas sebelum surat jalan dropship dikonfirmasi diterima (TransfersService.paymentBlock).
+  // PO dropship: principal mengirim langsung ke pelanggan, jadi pembayaran pelanggan ditagih sebelum PO dikirim,
+  // dibayari uang muka, atau dikonfirmasi ke principal (surat jalan dropship terbit saat konfirmasi).
+  // Pelanggan baru: sales order lunas. Pelanggan lama: uang muka minimal (Pengaturan > Penagihan, bawaan 30%).
   async customerPayBlock(o: { isDropship?: boolean | null; saleId?: number | null }, tx: any = this.db) {
     if (!o.isDropship || !o.saleId) return null;
     const so = await tx.salesOrders.findFirst({ where: { id: o.saleId } });
     if (!so) return null;
-    const pct = Number((await collectionSettings(tx)).dpPercent) || 0;
-    const need = dpNeeded(Number(so.amountTotal), pct);
+    const req = await dropshipCustomerNeed(tx, so);
     const paid = (await salePayments(tx, so.id)).amount;
-    if (paid >= need - 0.5) return null;
+    if (paid >= req.need - 0.5) return null;
+    if (req.isNew)
+      return `Pelanggan baru: barang dropship dikirim principal langsung ke pelanggan, jadi PO dropship dan surat jalannya baru diproses setelah ${so.name} lunas. Dibayar ${rupiah(paid)} dari ${rupiah(req.need)}.`;
+    const pct = req.pct;
+    const need = req.need;
     return `Barang dropship dikirim principal langsung ke pelanggan. Tagih uang muka pelanggan minimal ${pct}% untuk ${so.name} dulu: dibayar ${rupiah(paid)} dari minimal ${rupiah(need)}.`;
   }
 

@@ -1115,12 +1115,12 @@ export function SalesDetail() {
                               onChange={(pid) => pickProduct(i, pid)}
                               options={(products.data || []).map((p) => ({
                                 value: p.id,
-                                label: `[${p.code}] ${p.name}`,
+                                label: `[${p.code}] ${p.name}${p.mtppRoute === 'dropship' ? ' (dropship)' : ''}`,
                               }))}
                             />
                           ) : (
                             <>
-                              {v} {l.mtppIsDropship && <Tag color="purple">dropship</Tag>}
+                              {v} {l.mtppIsDropship && <span className="muted">(dropship)</span>}
                             </>
                           ),
                       },
@@ -1378,7 +1378,15 @@ function Related({ o }: { o: any }) {
           dataSource={sh}
           locale={{ emptyText: o.state === 'sale' ? 'Semua barang sudah terkirim' : 'Tersedia setelah dikonfirmasi' }}
           columns={[
-            { title: 'Produk', dataIndex: 'name' },
+            {
+              title: 'Produk',
+              dataIndex: 'name',
+              render: (v, r) => (
+                <>
+                  {v} {r.dropship && <span className="muted">(dropship)</span>}
+                </>
+              ),
+            },
             { title: 'Sisa kirim', dataIndex: 'remaining', align: 'right', render: qf },
             {
               title: 'Stok bebas',

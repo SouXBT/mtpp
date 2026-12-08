@@ -51,18 +51,21 @@ export function nextStepItems(o: Order): Step[] {
         `Menunggu barang dari principal (${waitStock.map((p) => p.name).join(', ')}); surat jalan untuk sisanya dibuat setelah barang diterima.`,
         'waitpo',
       );
-    // dropship: principal mengirim langsung ke pelanggan, PO dikirim setelah uang muka pelanggan minimal masuk
+    // dropship: principal mengirim langsung ke pelanggan, PO dikirim setelah pembayaran pelanggan masuk
+    // (pelanggan baru lunas, pelanggan lama uang muka minimal; aturan yang sama di server)
     const dropOpen = waiting.filter((p) => p.isDropship && ['draft', 'sent'].includes(p.state));
-    if (dropOpen.length && o.payment?.dpMet !== false)
+    const dropPaid = o.partner?.mtppIsNewCustomer ? !!o.payment?.paidFull : o.payment?.dpMet !== false;
+    if (dropOpen.length && dropPaid)
       add(
         `Berikutnya: Finance mengirim PO dropship (${dropOpen.map((p) => p.name).join(', ')}) ke principal, membayar uang muka ke principal, lalu mengonfirmasinya.`,
         'waitpo',
       );
     if (o.partner?.mtppIsNewCustomer && !o.payment?.paidFull)
       add(
-        Number(o.payment?.amount || 0) > 0 && o.mtppSettleDate
+        (Number(o.payment?.amount || 0) > 0 && o.mtppSettleDate
           ? `Berikutnya: Finance menagih pelunasan sisa paling lambat ${tglPendek(o.mtppSettleDate)}, lalu mencatatnya dengan bukti transfer.`
-          : 'Berikutnya: Finance mencatat pembayaran pelanggan (uang muka atau langsung lunas) beserta bukti transfer.',
+          : 'Berikutnya: Finance mencatat pembayaran pelanggan (uang muka atau langsung lunas) beserta bukti transfer.') +
+          (hasDrop ? ' Pelanggan baru: PO dropship ke principal dan surat jalannya setelah lunas.' : ''),
         'pay',
       );
     else if (!o.partner?.mtppIsNewCustomer && o.payment?.dpMet === false)

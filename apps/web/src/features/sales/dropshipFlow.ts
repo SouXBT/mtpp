@@ -41,7 +41,7 @@ export function dropshipFlow(o: Order): FlowStep[] {
   const pendingProof = trs.some((t) => t.state === 'done' && t.mtppReceiptState === 'pending_proof');
   const newCust = !!o.partner?.mtppIsNewCustomer;
   const done = [
-    !!o.payment?.dpMet,
+    newCust ? !!o.payment?.paidFull : !!o.payment?.dpMet,
     sent,
     confirmed || !!po?.dpPaid,
     confirmed,
@@ -54,10 +54,14 @@ export function dropshipFlow(o: Order): FlowStep[] {
   return [
     {
       key: 'dp',
-      title: `Uang muka pelanggan minimal ${o.payment?.dpPercent ?? 30}%`,
+      title: newCust
+        ? 'Pelanggan baru melunasi sales order'
+        : `Uang muka pelanggan minimal ${o.payment?.dpPercent ?? 30}%`,
       role: 'Finance',
       status: st(0),
-      note: 'PO dropship baru dikirim ke principal setelah uang muka pelanggan masuk.',
+      note: newCust
+        ? 'Pelanggan baru: PO dropship dan surat jalannya baru diproses setelah lunas.'
+        : 'PO dropship baru dikirim ke principal setelah uang muka pelanggan masuk.',
     },
     {
       key: 'send',
@@ -86,11 +90,7 @@ export function dropshipFlow(o: Order): FlowStep[] {
       title: 'Principal kirim, konfirmasi diterima pelanggan',
       role: 'Operasional',
       status: st(4),
-      note: pendingProof
-        ? 'Diterima, bukti terima menyusul.'
-        : newCust
-          ? 'Pelanggan baru: konfirmasi diterima setelah lunas. Catat No. SJ principal dan bukti terima.'
-          : 'Catat No. SJ principal dan bukti terima.',
+      note: pendingProof ? 'Diterima, bukti terima menyusul.' : 'Catat No. SJ principal dan bukti terima.',
       doc: tr
         ? {
             label: tr.mtppSupplierRef ? `${tr.name} (SJ principal ${tr.mtppSupplierRef})` : tr.name,

@@ -216,8 +216,8 @@ Penawaran, invoice, surat jalan, PO, proforma, dan kuitansi tetap dibuat dari tr
 - **Dropship:**
   - principal mengirim langsung ke pelanggan dengan surat jalan principal;
   - MTPP tetap menerbitkan surat jalan `DO/MTPP/...` sebagai dokumen ke pelanggan dan dasar invoice (PDF "Surat Jalan – Dropship", lembar 2 menyertai barang dari principal);
-  - uang muka pelanggan minimal (bawaan 30%, sama dengan pengaturan uang muka pelanggan lama) ditagih sebelum PO dropship dikirim, dibayari uang muka, atau dikonfirmasi ke principal, untuk pelanggan lama maupun baru; sampai uang muka masuk, tombol di PO dropship nonaktif dan halaman PO menampilkan kekurangannya;
-  - setelah barang sampai, Operasional menekan **Konfirmasi Diterima Pelanggan** dan mencatat No. SJ principal, nama penerima, tanggal, dan bukti terima; pelanggan baru tetap harus lunas lebih dulu;
+  - sebelum PO dropship dikirim, dibayari uang muka, atau dikonfirmasi ke principal (surat jalan dropship terbit saat konfirmasi), pelanggan membayar lebih dulu: **pelanggan baru melunasi sales order**, pelanggan lama membayar uang muka minimal (bawaan 30%, sama dengan pengaturan uang muka pelanggan lama); sampai terpenuhi, tombol di PO dropship nonaktif dan halaman PO menampilkan kekurangannya;
+  - setelah barang sampai, Operasional menekan **Konfirmasi Diterima Pelanggan** dan mencatat No. SJ principal, nama penerima, tanggal, dan bukti terima;
   - kartu **Alur dropship** di detail SO menunjukkan langkah yang sudah dan belum dijalankan, beserta peran dan dokumennya.
 - **Saldo kas/bank minus:** pembayaran keluar, kas keluar, jurnal manual, atau pembatalan penerimaan yang membuat saldo akun kas atau bank di bawah nol tidak langsung dicatat. Muncul peringatan "Saldo akan minus" dengan saldo dan sisanya, dan transaksi baru dicatat bila pengguna memilih *Tetap lanjutkan* (mis. setoran pelanggan belum dicatat). Uang masuk tidak pernah ditahan.
 - **Surat jalan gudang: Kirim lalu Konfirmasi Diterima.**

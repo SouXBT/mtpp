@@ -25,6 +25,7 @@ import {
   allocate,
   collectionSettings,
   dpNeeded,
+  dropshipCustomerNeed,
   graceOf,
   planError,
   receivableSlices,
@@ -1078,12 +1079,13 @@ export class BillingService {
           fail('Uang muka dibayar untuk PO yang belum selesai atau batal');
         if (po.dateOrder && date < String(po.dateOrder))
           fail(`Tanggal pembayaran tidak boleh sebelum tanggal PO (${po.dateOrder})`);
-        // PO dropship: MTPP tidak menalangi; uang muka ke principal setelah uang muka pelanggan minimal masuk
+        // PO dropship: MTPP tidak menalangi; uang muka ke principal setelah pembayaran pelanggan masuk
+        // (pelanggan baru lunas, pelanggan lama uang muka minimal)
         if (po.isDropship && po.saleId && ['draft', 'sent'].includes(po.state)) {
           const short = await this.dropshipCustomerShort(tx, po.saleId);
           if (short)
             fail(
-              `PO dropship: uang muka ke principal dibayar setelah uang muka pelanggan minimal ${short.pct}% untuk ${short.name} masuk (dibayar ${rupiah(short.paid)} dari minimal ${rupiah(short.need)})`,
+              `PO dropship: uang muka ke principal dibayar setelah ${short.label} untuk ${short.name} masuk (dibayar ${rupiah(short.paid)} dari ${short.isNew ? '' : 'minimal '}${rupiah(short.need)})`,
             );
         }
         const adv = await purchaseAdvances(tx, po.id);
@@ -1321,19 +1323,19 @@ export class BillingService {
     return { ok: true };
   }
 
-  // kekurangan uang muka pelanggan minimal pada SO (null bila sudah terpenuhi)
+  // kekurangan pembayaran pelanggan untuk PO dropship pada SO (null bila sudah terpenuhi):
+  // pelanggan baru lunas, pelanggan lama uang muka minimal
   private async dropshipCustomerShort(tx: any, saleId: number) {
     const so = await tx.salesOrders.findFirst({ where: { id: saleId } });
     if (!so) return null;
-    const pct = Number((await collectionSettings(tx)).dpPercent) || 0;
-    const need = dpNeeded(Number(so.amountTotal), pct);
+    const req = await dropshipCustomerNeed(tx, so);
     const paid = (await salePayments(tx, saleId)).amount;
-    return paid >= need - 0.5 ? null : { name: so.name, pct, need, paid };
+    return paid >= req.need - 0.5 ? null : { name: so.name, ...req, paid };
   }
 
   // PO dropship yang sudah dikonfirmasi ke principal, atau yang uang mukanya sudah dibayar MTPP kepada principal, berdiri
-  // atas dasar uang muka pelanggan minimal; uang muka itu tidak dapat dibatalkan bila sisanya turun di bawah minimal
-  // (catat pembayaran pengganti dulu, lalu batalkan yang salah)
+  // atas dasar pembayaran pelanggan (pelanggan baru lunas, pelanggan lama uang muka minimal); pembayaran itu tidak dapat
+  // dibatalkan bila sisanya turun di bawah syarat (catat pembayaran pengganti dulu, lalu batalkan yang salah)
   private async assertDropshipAdvance(tx: any, saleId: number, amount: number) {
     const pos = await tx.purchaseOrders.findMany({ where: { saleId, isDropship: true, state: { not: 'cancel' } } });
     let po: any = null;
@@ -1344,15 +1346,14 @@ export class BillingService {
       }
     if (!po) return;
     const so = await tx.salesOrders.findFirst({ where: { id: saleId } });
-    const pct = Number((await collectionSettings(tx)).dpPercent) || 0;
-    const need = dpNeeded(Number(so.amountTotal), pct);
+    const req = await dropshipCustomerNeed(tx, so);
     const after = round2((await salePayments(tx, saleId)).amount - amount);
     const why = ['purchase', 'done'].includes(po.state)
       ? 'sudah dikonfirmasi ke principal'
       : 'uang mukanya sudah dibayar ke principal';
-    if (after < need - 0.5)
+    if (after < req.need - 0.5)
       fail(
-        `PO dropship ${po.name} ${why} atas dasar uang muka pelanggan minimal ${pct}% (${rupiah(need)}). Pembatalan ini menyisakan ${rupiah(Math.max(after, 0))}; catat pembayaran penggantinya dulu.`,
+        `PO dropship ${po.name} ${why} atas dasar ${req.label} (${rupiah(req.need)}). Pembatalan ini menyisakan ${rupiah(Math.max(after, 0))}; catat pembayaran penggantinya dulu.`,
       );
   }
 

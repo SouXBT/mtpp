@@ -33,3 +33,11 @@ test('langkah berjalan berurutan', () => {
     undefined,
   );
 });
+
+test('pelanggan baru: langkah pertama menunggu lunas, uang muka saja belum cukup', () => {
+  const nb = { ...base, partner: { mtppIsNewCustomer: true } };
+  const s = dropshipFlow({ ...nb, payment: { dpMet: true, paidFull: false } });
+  assert.equal(s[0].title, 'Pelanggan baru melunasi sales order');
+  assert.equal(cur({ ...nb, payment: { dpMet: true, paidFull: false } }), 'dp');
+  assert.equal(cur({ ...nb, payment: { dpMet: true, paidFull: true } }), 'send');
+});
