@@ -145,7 +145,7 @@ test('menunggu barang dari principal: menurut qty diterima per PO, bukan status 
   assert.ok(tunggu(nextSteps({ state: 'sale', purchaseOrders: [{ ...po(0), state: 'draft' }] })), 'PO draf');
 });
 
-test('dropship pelanggan baru: PO dropship dan surat jalan setelah lunas', () => {
+test('dropship pelanggan baru: PO dikirim setelah uang muka, konfirmasi setelah lunas', () => {
   const po = {
     state: 'sale',
     lines: [{ mtppIsDropship: true }],
@@ -153,10 +153,10 @@ test('dropship pelanggan baru: PO dropship dan surat jalan setelah lunas', () =>
     purchaseOrders: [{ name: 'PO/1', state: 'draft', isDropship: true }],
   };
   const dp = nextSteps({ ...po, payment: { dpMet: true, paidFull: false, amount: 300 } });
-  assert.ok(!dp.some((x) => x.includes('mengirim PO dropship')), 'uang muka saja belum cukup');
-  assert.ok(dp.some((x) => x.includes('PO dropship ke principal dan surat jalannya setelah lunas')));
+  assert.ok(dp.some((x) => x.includes('mengirim PO dropship (PO/1)') && x.includes('setelah pelanggan baru lunas')));
+  assert.ok(dp.some((x) => x.includes('surat jalan dropship terbit setelah lunas')));
   const lunas = nextSteps({ ...po, payment: { dpMet: true, paidFull: true } });
-  assert.ok(lunas.some((x) => x.includes('mengirim PO dropship (PO/1)')));
+  assert.ok(lunas.some((x) => x.includes('mengirim PO dropship (PO/1)') && !x.includes('setelah pelanggan baru')));
 });
 
 test('dropship pelanggan baru: konfirmasi diterima setelah lunas', () => {

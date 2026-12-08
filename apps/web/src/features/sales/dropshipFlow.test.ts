@@ -34,10 +34,12 @@ test('langkah berjalan berurutan', () => {
   );
 });
 
-test('pelanggan baru: langkah pertama menunggu lunas, uang muka saja belum cukup', () => {
+test('pelanggan baru: uang muka cukup untuk kirim PO dan bayar principal, konfirmasi setelah lunas', () => {
   const nb = { ...base, partner: { mtppIsNewCustomer: true } };
-  const s = dropshipFlow({ ...nb, payment: { dpMet: true, paidFull: false } });
-  assert.equal(s[0].title, 'Pelanggan baru melunasi sales order');
-  assert.equal(cur({ ...nb, payment: { dpMet: true, paidFull: false } }), 'dp');
-  assert.equal(cur({ ...nb, payment: { dpMet: true, paidFull: true } }), 'send');
+  assert.equal(dropshipFlow(nb).length, 7);
+  const po = [{ id: 1, name: 'PO/1', state: 'sent', isDropship: true, dpPaid: true }];
+  const dp = { ...nb, purchaseOrders: po, payment: { dpMet: true, paidFull: false } };
+  assert.equal(cur({ ...dp, purchaseOrders: [{ ...po[0], dpPaid: false }] }), 'podp');
+  assert.equal(cur(dp), 'lunas');
+  assert.equal(cur({ ...dp, payment: { dpMet: true, paidFull: true } }), 'confirm');
 });

@@ -40,56 +40,54 @@ export function dropshipFlow(o: Order): FlowStep[] {
   const received = trs.length > 0 && trs.every((t) => t.state === 'done' && t.mtppReceiptState === 'received');
   const pendingProof = trs.some((t) => t.state === 'done' && t.mtppReceiptState === 'pending_proof');
   const newCust = !!o.partner?.mtppIsNewCustomer;
-  const done = [
-    newCust ? !!o.payment?.paidFull : !!o.payment?.dpMet,
-    sent,
-    confirmed || !!po?.dpPaid,
-    confirmed,
-    received,
-    invs.some((i) => i.state === 'posted') && o.invoiceStatus !== 'to_invoice',
-  ];
-  const cur = done.findIndex((x) => !x);
-  const st = (i: number): FlowStep['status'] => (done[i] ? 'finish' : i === cur ? 'process' : 'wait');
   const poDoc = po ? { label: po.name, to: `/pengadaan/${po.id}` } : undefined;
-  return [
+  // pelanggan baru: uang muka 30% cukup untuk mengirim PO dan membayar uang muka ke principal, tetapi PO baru
+  // dikonfirmasi (surat jalan dropship terbit, principal mengirim barang) setelah sales order lunas
+  const steps: (Omit<FlowStep, 'status'> & { done: boolean })[] = [
     {
       key: 'dp',
-      title: newCust
-        ? 'Pelanggan baru melunasi sales order'
-        : `Uang muka pelanggan minimal ${o.payment?.dpPercent ?? 30}%`,
+      title: `Uang muka pelanggan minimal ${o.payment?.dpPercent ?? 30}%`,
       role: 'Finance',
-      status: st(0),
-      note: newCust
-        ? 'Pelanggan baru: PO dropship dan surat jalannya baru diproses setelah lunas.'
-        : 'PO dropship baru dikirim ke principal setelah uang muka pelanggan masuk.',
+      note: 'PO dropship baru dikirim ke principal setelah uang muka pelanggan masuk.',
+      done: !!o.payment?.dpMet || confirmed,
     },
     {
       key: 'send',
       title: 'Kirim PO dropship ke principal',
       role: 'Finance',
-      status: st(1),
       note: po ? undefined : 'Buat PO Principal dari sales order ini.',
       doc: poDoc,
+      done: sent,
     },
     {
       key: 'podp',
       title: 'Bayar uang muka ke principal',
       role: 'Finance',
-      status: st(2),
       doc: poDoc,
+      done: confirmed || !!po?.dpPaid,
     },
+    ...(newCust
+      ? [
+          {
+            key: 'lunas',
+            title: 'Pelanggan baru melunasi sales order',
+            role: 'Finance',
+            note: 'Surat jalan dropship terbit dan principal mengirim barang setelah lunas.',
+            done: !!o.payment?.paidFull || confirmed,
+          },
+        ]
+      : []),
     {
       key: 'confirm',
-      title: 'Konfirmasi PO (surat jalan dropship dibuat)',
+      title: 'Konfirmasi PO (surat jalan dropship terbit)',
       role: 'Finance',
-      status: st(3),
       doc: poDoc,
+      done: confirmed,
     },
     {
       key: 'receive',
       title: 'Principal kirim, konfirmasi diterima pelanggan',
       role: 'Operasional',
-      status: st(4),
       note: pendingProof ? 'Diterima, bukti terima menyusul.' : 'Catat No. SJ principal dan bukti terima.',
       doc: tr
         ? {
@@ -97,13 +95,16 @@ export function dropshipFlow(o: Order): FlowStep[] {
             to: `/stok/dok/${tr.id}`,
           }
         : undefined,
+      done: received,
     },
     {
       key: 'invoice',
       title: 'Invoice ke pelanggan',
       role: 'Finance',
-      status: st(5),
       doc: inv ? { label: inv.name || 'Invoice', to: `/penagihan/${inv.id}` } : undefined,
+      done: invs.some((i) => i.state === 'posted') && o.invoiceStatus !== 'to_invoice',
     },
   ];
+  const cur = steps.findIndex((x) => !x.done);
+  return steps.map(({ done, ...x }, i) => ({ ...x, status: done ? 'finish' : i === cur ? 'process' : 'wait' }));
 }

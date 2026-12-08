@@ -1079,8 +1079,7 @@ export class BillingService {
           fail('Uang muka dibayar untuk PO yang belum selesai atau batal');
         if (po.dateOrder && date < String(po.dateOrder))
           fail(`Tanggal pembayaran tidak boleh sebelum tanggal PO (${po.dateOrder})`);
-        // PO dropship: MTPP tidak menalangi; uang muka ke principal setelah pembayaran pelanggan masuk
-        // (pelanggan baru lunas, pelanggan lama uang muka minimal)
+        // PO dropship: MTPP tidak menalangi; uang muka ke principal setelah uang muka pelanggan minimal masuk
         if (po.isDropship && po.saleId && ['draft', 'sent'].includes(po.state)) {
           const short = await this.dropshipCustomerShort(tx, po.saleId);
           if (short)
@@ -1323,8 +1322,7 @@ export class BillingService {
     return { ok: true };
   }
 
-  // kekurangan pembayaran pelanggan untuk PO dropship pada SO (null bila sudah terpenuhi):
-  // pelanggan baru lunas, pelanggan lama uang muka minimal
+  // kekurangan uang muka pelanggan minimal untuk PO dropship pada SO (null bila sudah terpenuhi)
   private async dropshipCustomerShort(tx: any, saleId: number) {
     const so = await tx.salesOrders.findFirst({ where: { id: saleId } });
     if (!so) return null;
@@ -1334,8 +1332,8 @@ export class BillingService {
   }
 
   // PO dropship yang sudah dikonfirmasi ke principal, atau yang uang mukanya sudah dibayar MTPP kepada principal, berdiri
-  // atas dasar pembayaran pelanggan (pelanggan baru lunas, pelanggan lama uang muka minimal); pembayaran itu tidak dapat
-  // dibatalkan bila sisanya turun di bawah syarat (catat pembayaran pengganti dulu, lalu batalkan yang salah)
+  // atas dasar pembayaran pelanggan (uang muka minimal; PO terkonfirmasi pelanggan baru: lunas); pembayaran itu tidak
+  // dapat dibatalkan bila sisanya turun di bawah syarat (catat pembayaran pengganti dulu, lalu batalkan yang salah)
   private async assertDropshipAdvance(tx: any, saleId: number, amount: number) {
     const pos = await tx.purchaseOrders.findMany({ where: { saleId, isDropship: true, state: { not: 'cancel' } } });
     let po: any = null;
@@ -1346,7 +1344,7 @@ export class BillingService {
       }
     if (!po) return;
     const so = await tx.salesOrders.findFirst({ where: { id: saleId } });
-    const req = await dropshipCustomerNeed(tx, so);
+    const req = await dropshipCustomerNeed(tx, so, ['purchase', 'done'].includes(po.state) ? 'confirm' : 'dp');
     const after = round2((await salePayments(tx, saleId)).amount - amount);
     const why = ['purchase', 'done'].includes(po.state)
       ? 'sudah dikonfirmasi ke principal'

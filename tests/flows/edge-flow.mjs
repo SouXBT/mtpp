@@ -1478,7 +1478,8 @@ await test('uang muka minimal pelanggan lama sebelum surat jalan', async () => {
       'uang muka pelanggan di balik PO dropship terkonfirmasi tidak dapat dibatalkan',
     );
 
-    // pelanggan baru: PO dropship (dan surat jalan dropship yang terbit saat konfirmasi) baru diproses setelah lunas
+    // pelanggan baru: uang muka 30% cukup untuk mengirim PO dropship dan membayar uang muka ke principal;
+    // konfirmasi PO (surat jalan dropship terbit, principal mengirim barang) baru setelah lunas
     const cn = await newCustomer();
     const qn = await quote(cn, [{ productId: gns.id, productUomQty: 1 }]);
     const sn = await call(S, 'POST', `/sales-orders/${qn.id}/confirm`, { clientOrderRef: 'PO-DROP-B' });
@@ -1486,23 +1487,20 @@ await test('uang muka minimal pelanggan lama sebelum surat jalan', async () => {
     await rejected(
       call(F, 'POST', `/purchase-orders/${pn.id}/send`, {}),
       400,
-      /Pelanggan baru/,
-      'pelanggan baru belum bayar: PO dropship ditahan',
+      /uang muka pelanggan minimal 30%/,
+      'pelanggan baru belum DP: PO dropship ditahan',
     );
     const dpn = Math.ceil(sn.amountTotal * 0.3);
     const settle = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
     await call(F, 'POST', '/payments', { saleId: qn.id, amount: dpn, kind: 'dp', method: 'BNK', settleDate: settle });
-    await rejected(
-      call(F, 'POST', `/purchase-orders/${pn.id}/send`, {}),
-      400,
-      /setelah .* lunas/,
-      'pelanggan baru baru DP 30%: PO dropship tetap ditahan',
-    );
+    await call(F, 'POST', `/purchase-orders/${pn.id}/send`, {});
+    await payDp(F, pn.id);
+    check(true, 'pelanggan baru DP 30%: PO dropship dikirim dan uang muka ke principal dibayar');
     await rejected(
       call(F, 'POST', `/purchase-orders/${pn.id}/confirm`),
       400,
-      /Pelanggan baru/,
-      'pelanggan baru baru DP 30%: PO dropship tidak dapat dikonfirmasi',
+      /Pelanggan baru: PO dropship baru dapat dikonfirmasi/,
+      'pelanggan baru DP 30%: PO dropship belum dapat dikonfirmasi',
     );
     check(
       !(await call(O, 'GET', `/transfers?kind=outgoing&saleId=${qn.id}`)).length,
@@ -1514,8 +1512,6 @@ await test('uang muka minimal pelanggan lama sebelum surat jalan', async () => {
       kind: 'lunas',
       method: 'BNK',
     });
-    await call(F, 'POST', `/purchase-orders/${pn.id}/send`, {});
-    await payDp(F, pn.id);
     await call(F, 'POST', `/purchase-orders/${pn.id}/confirm`);
     const [dt] = (await call(O, 'GET', `/transfers?kind=outgoing&saleId=${qn.id}`)).filter((t) => t.state !== 'done');
     check(!!dt, 'pelanggan baru lunas: PO dropship dikonfirmasi, surat jalan dropship terbit');

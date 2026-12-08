@@ -141,6 +141,9 @@ export class PurchasingService {
       ...o,
       dp: await this.dpInfo(o),
       customerPayBlock: ['draft', 'sent'].includes(o.state) ? await this.customerPayBlock(o) : null,
+      customerConfirmBlock: ['draft', 'sent'].includes(o.state)
+        ? await this.customerPayBlock(o, this.db, 'confirm')
+        : null,
       stateLabel: PO_STATE[o.state],
       destAddress: dest,
       lines: lines.map((r) => ({ ...r.l, code: r.code, uom: r.uom, ...info(r.l) })),
@@ -430,18 +433,22 @@ export class PurchasingService {
     };
   }
 
-  // PO dropship: principal mengirim langsung ke pelanggan, jadi pembayaran pelanggan ditagih sebelum PO dikirim,
-  // dibayari uang muka, atau dikonfirmasi ke principal (surat jalan dropship terbit saat konfirmasi).
-  // Pelanggan baru: sales order lunas. Pelanggan lama: uang muka minimal (Pengaturan > Penagihan, bawaan 30%).
-  async customerPayBlock(o: { isDropship?: boolean | null; saleId?: number | null }, tx: any = this.db) {
+  // PO dropship: principal mengirim langsung ke pelanggan. stage 'dp': PO dikirim dan uang muka ke principal dibayar
+  // setelah uang muka pelanggan minimal (Pengaturan > Penagihan, bawaan 30%). stage 'confirm': PO dikonfirmasi (surat
+  // jalan dropship terbit, principal mengirim) setelah pelanggan baru lunas; pelanggan lama cukup uang muka minimal.
+  async customerPayBlock(
+    o: { isDropship?: boolean | null; saleId?: number | null },
+    tx: any = this.db,
+    stage: 'dp' | 'confirm' = 'dp',
+  ) {
     if (!o.isDropship || !o.saleId) return null;
     const so = await tx.salesOrders.findFirst({ where: { id: o.saleId } });
     if (!so) return null;
-    const req = await dropshipCustomerNeed(tx, so);
+    const req = await dropshipCustomerNeed(tx, so, stage);
     const paid = (await salePayments(tx, so.id)).amount;
     if (paid >= req.need - 0.5) return null;
     if (req.isNew)
-      return `Pelanggan baru: barang dropship dikirim principal langsung ke pelanggan, jadi PO dropship dan surat jalannya baru diproses setelah ${so.name} lunas. Dibayar ${rupiah(paid)} dari ${rupiah(req.need)}.`;
+      return `Pelanggan baru: PO dropship baru dapat dikonfirmasi (surat jalan terbit dan principal mengirim barang) setelah ${so.name} lunas. Dibayar ${rupiah(paid)} dari ${rupiah(req.need)}.`;
     const pct = req.pct;
     const need = req.need;
     return `Barang dropship dikirim principal langsung ke pelanggan. Tagih uang muka pelanggan minimal ${pct}% untuk ${so.name} dulu: dibayar ${rupiah(paid)} dari minimal ${rupiah(need)}.`;
@@ -451,7 +458,7 @@ export class PurchasingService {
   async confirm(u: AuthUser, id: number, b: { waive?: boolean; note?: string } = {}) {
     const o = must(await this.db.purchaseOrders.findFirst({ where: { id: id } }), 'Pesanan');
     if (!['draft', 'sent'].includes(o.state)) fail('Pesanan sudah dikonfirmasi atau batal');
-    const cust = await this.customerPayBlock(o);
+    const cust = await this.customerPayBlock(o, this.db, 'confirm');
     if (cust) fail(cust);
     const dp = await this.dpInfo(o);
     const short = dp.percent > 0 && dp.due > 0.5;
@@ -473,7 +480,7 @@ export class PurchasingService {
       await lockRow(tx, 'purchase_orders', id);
       const cur = must(await tx.purchaseOrders.findFirst({ where: { id: id } }), 'Pesanan');
       if (!['draft', 'sent'].includes(cur.state)) fail('Pesanan sudah dikonfirmasi atau batal');
-      const cust2 = await this.customerPayBlock(cur, tx);
+      const cust2 = await this.customerPayBlock(cur, tx, 'confirm');
       if (cust2) fail(cust2);
       await tx.purchaseOrders.updateMany({
         where: { id: id },

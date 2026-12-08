@@ -340,8 +340,10 @@ export function PODetail() {
   const dp = o.dp || { percent: 0, required: 0, paid: 0, due: 0 };
   const preConfirm = ['draft', 'sent'].includes(o.state);
   const dpShort = preConfirm && dp.percent > 0 && dp.due > 0.5;
-  // PO dropship: pembayaran pelanggan (uang muka minimal / lunas untuk pelanggan baru) ditagih sebelum PO ke principal
+  // PO dropship: uang muka pelanggan minimal sebelum PO dikirim dan uang muka ke principal dibayar;
+  // pelanggan baru: konfirmasi PO (surat jalan dropship terbit, principal mengirim) setelah sales order lunas
   const custBlock: string | null = preConfirm ? o.customerPayBlock || null : null;
+  const confirmBlock: string | null = preConfirm ? custBlock || o.customerConfirmBlock || null : null;
   const confirmPO = (extra: any = {}) =>
     Modal.confirm({
       title: 'Konfirmasi PO?',
@@ -496,18 +498,18 @@ export function PODetail() {
           // tombol nonaktif tidak menampilkan tooltip sendiri; dibungkus supaya alasannya terlihat
           <Tooltip
             title={
-              custBlock ||
+              confirmBlock ||
               (dpShort ? `Bayar uang muka ${nf(dp.percent, 0)}% ke principal dulu (kurang ${rp(dp.due)})` : '')
             }
           >
             <span>
-              <Button disabled={dpShort || !!custBlock} onClick={() => confirmPO()}>
+              <Button disabled={dpShort || !!confirmBlock} onClick={() => confirmPO()}>
                 Konfirmasi
               </Button>
             </span>
           </Tooltip>
         )}
-        {dpShort && !custBlock && me?.group === 'PIMPINAN' && (
+        {dpShort && !confirmBlock && me?.group === 'PIMPINAN' && (
           <Button onClick={() => setWaiveOpen(true)}>Konfirmasi tanpa Uang Muka</Button>
         )}
         {o.state === 'purchase' && openTransfers.length > 0 && can('gudang', 'write') && (
@@ -599,15 +601,15 @@ export function PODetail() {
           description={nextInfo.text}
         />
       )}
-      {custBlock && (
+      {confirmBlock && (
         <Alert
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message="Menunggu pembayaran pelanggan"
+          message={custBlock ? 'Menunggu pembayaran pelanggan' : 'Menunggu pelunasan pelanggan baru'}
           description={
             <>
-              {custBlock} Catat pembayarannya di sales order{' '}
+              {confirmBlock} Catat pembayarannya di sales order{' '}
               {o.sale && <Link to={`/penjualan/${o.sale.id}`}>{o.sale.name}</Link>} atau di Penagihan &gt; Menunggu
               Pembayaran.
             </>
