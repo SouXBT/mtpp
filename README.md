@@ -214,12 +214,14 @@ Penawaran, invoice, surat jalan, PO, proforma, dan kuitansi tetap dibuat dari tr
 - **Tutup sisa PO**: bila principal tidak mengirim sisanya, kuantitas PO menjadi sebesar yang diterima dan sisanya dapat dipesan ulang.
 - **Uang muka pelanggan lama:** sebelum surat jalan, pelanggan lama wajib membayar uang muka minimal 30% dari total SO (diatur Admin di Pengaturan > Format Cetak > tab Penagihan, 0 = tanpa uang muka). Dicatat Finance lewat Catat Pembayaran (DP / Lunas) atau Proforma di SO, lalu dipotong dari invoice. Pelanggan baru tetap lunas sebelum kirim.
 - **Dropship:**
+  - satu sales order berisi barang gudang saja **atau** barang dropship saja; pesanan campuran dipecah menjadi dua penawaran (sistem menolak simpan dan konfirmasi SO campuran, form penawaran menampilkan peringatannya);
   - principal mengirim langsung ke pelanggan dengan surat jalan principal;
   - MTPP tetap menerbitkan surat jalan `DO/MTPP/...` sebagai dokumen ke pelanggan dan dasar invoice (PDF "Surat Jalan – Dropship", lembar 2 menyertai barang dari principal);
   - uang muka pelanggan minimal (bawaan 30%, sama dengan pengaturan uang muka pelanggan lama) ditagih sebelum PO dropship dikirim atau dibayari uang muka ke principal, untuk pelanggan lama maupun baru;
   - PO dropship dikonfirmasi setelah itu; konfirmasi menerbitkan surat jalan dropship dan principal mengirim barang. **Pelanggan baru harus melunasi sales order sebelum konfirmasi**, jadi barang baru dikirim dan surat jalan baru terbit setelah lunas; sampai syaratnya terpenuhi, tombol di PO dropship nonaktif dan halaman PO menampilkan kekurangannya;
   - setelah barang sampai, Operasional menekan **Konfirmasi Diterima Pelanggan** dan mencatat No. SJ principal, nama penerima, tanggal, dan bukti terima;
   - kartu **Alur dropship** di detail SO menunjukkan langkah yang sudah dan belum dijalankan, beserta peran dan dokumennya.
+- **Nominal:** harga, diskon, dan kuantitas disimpan 2 desimal dan subtotal dihitung dari angka yang tersimpan (kuantitas paling sedikit 0,01). Pembayaran yang menyisakan Rp 0,01–0,50 melunasi dokumen, dan sisanya dibukukan sebagai selisih pembulatan pada jurnal pembayaran yang sama (dibalik bila pembayaran dibatalkan).
 - **Saldo kas/bank minus:** pembayaran keluar, kas keluar, jurnal manual, atau pembatalan penerimaan yang membuat saldo akun kas atau bank di bawah nol tidak langsung dicatat. Muncul peringatan "Saldo akan minus" dengan saldo dan sisanya, dan transaksi baru dicatat bila pengguna memilih *Tetap lanjutkan* (mis. setoran pelanggan belum dicatat). Uang masuk tidak pernah ditahan.
 - **Surat jalan gudang: Kirim lalu Konfirmasi Diterima.**
   - **Kirim (barang keluar):** stok berkurang dan status menjadi *Dalam Pengiriman*. Sopir dan kendaraan/No. polisi bisa diisi dan tercetak di surat jalan.

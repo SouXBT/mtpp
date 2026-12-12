@@ -24,6 +24,7 @@ import {
   must,
   idr,
   num,
+  mixedRouteMessage,
   round2,
   rupiah,
   terbilang,
@@ -191,9 +192,11 @@ export class SalesService {
           !(typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v))
         )
           fail(`${k} harus berupa angka`);
-      const qty = Number(l.productUomQty),
-        price = Number(auto ? auto.priceUnit : l.priceUnit),
-        disc = Number(l.discount ?? auto?.discount ?? 0);
+      // dibulatkan ke 2 desimal seperti kolomnya: subtotal SO dan invoice dihitung dari angka yang sama
+      const qty = round2(Number(l.productUomQty)),
+        price = round2(Number(auto ? auto.priceUnit : l.priceUnit)),
+        disc = round2(Number(l.discount ?? auto?.discount ?? 0));
+      if (!(qty > 0)) fail(`Kuantitas ${pr.t.name} paling sedikit 0,01`);
       // harga minus atau diskon di luar 0–100% membuat subtotal minus (dulu tersimpan dan bisa dikonfirmasi)
       if (!Number.isFinite(price) || price < 0) fail(`Harga ${pr.t.name} tidak boleh minus`);
       if (!Number.isFinite(disc) || disc < 0 || disc > 100) fail(`Diskon ${pr.t.name} harus 0 sampai 100%`);
@@ -214,6 +217,8 @@ export class SalesService {
         sequence: (i + 1) * 10,
       });
     }
+    const mixed = mixedRouteMessage(out);
+    if (mixed) fail(mixed);
     return out;
   }
 
@@ -691,7 +696,11 @@ export class SalesService {
     await this.db.$transaction(async (tx) => {
       const o = must(await tx.salesOrders.findFirst({ where: { id: id } }), 'Sales order');
       if (!['draft', 'sent'].includes(o.state)) fail(notConfirmable);
-      if (!(await tx.salesOrderLines.count({ where: { orderId: id } }))) fail('Penawaran belum memiliki baris produk');
+      const soLines = await tx.salesOrderLines.findMany({ where: { orderId: id } });
+      if (!soLines.length) fail('Penawaran belum memiliki baris produk');
+      // penawaran lama yang terlanjur campuran dipecah dulu sebelum dikonfirmasi
+      const mixed = mixedRouteMessage(soLines);
+      if (mixed) fail(mixed);
       // nomor SO hanya diberikan sekali; penawaran lama bernomor SO dan konfirmasi ulang memakai nomor yang ada
       const soNumber =
         o.quotationNumber && o.name === o.quotationNumber ? await this.numbering.next(tx, 'SO', today()) : null;

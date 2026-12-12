@@ -934,6 +934,7 @@ export class BillingService {
           }
         }
         const isCust = inv.moveType === 'out_invoice';
+        const dust = this.dust(Number(inv.amountResidual), amount);
         const e = await this.journal.create(tx, {
           journal: method,
           date,
@@ -941,15 +942,7 @@ export class BillingService {
           ref: `Pembayaran ${inv.name}${b.memo ? ' – ' + b.memo : ''}`,
           post: true,
           uid: u.id,
-          lines: isCust
-            ? [
-                { accountId: cashAcc, debit: amount, name: inv.name },
-                { accountId: await this.journal.map('receivable', tx), credit: amount, name: inv.name },
-              ]
-            : [
-                { accountId: await this.journal.map('payable', tx), debit: amount, name: inv.name },
-                { accountId: cashAcc, credit: amount, name: inv.name },
-              ],
+          lines: await this.payLines(tx, isCust, cashAcc, inv.name, amount, dust),
         });
         const p = await tx.payments.create({
           data: {
@@ -966,12 +959,19 @@ export class BillingService {
             createUid: u.id,
           },
         });
-        const residual = round2(Number(inv.amountResidual) - amount);
+        const residual = round2(Number(inv.amountResidual) - amount - dust);
         await tx.journalEntries.updateMany({
           where: { id: inv.id },
           data: { amountResidual: Math.max(residual, 0), paymentState: residual <= 0.5 ? 'paid' : 'partial' },
         });
-        await this.chatter.log(MODEL, inv.id, u.id, `Pembayaran ${rupiah(amount)} dicatat (${e.name})`, [], tx);
+        await this.chatter.log(
+          MODEL,
+          inv.id,
+          u.id,
+          `Pembayaran ${rupiah(amount)} dicatat (${e.name})${dust ? `; selisih pembulatan ${rupiah(dust)}` : ''}`,
+          [],
+          tx,
+        );
         if (inv.purchaseId) await refreshPurchase(tx, inv.purchaseId);
         if (inv.saleId) await graduateCustomer(tx, inv.saleId, this.chatter, u.id);
         return p;
@@ -1175,6 +1175,7 @@ export class BillingService {
         for (const bill of bills) {
           if (left <= 0) break;
           const x = round2(Math.min(left, Number(bill.amountResidual)));
+          const dust = this.dust(Number(bill.amountResidual), x);
           const e = await this.journal.create(tx, {
             journal: method,
             date,
@@ -1182,10 +1183,7 @@ export class BillingService {
             ref: `Pembayaran ${bill.name}${b.memo ? ' – ' + b.memo : ''}`,
             post: true,
             uid: u.id,
-            lines: [
-              { accountId: await this.journal.map('payable', tx), debit: x, name: bill.name },
-              { accountId: cashAcc, credit: x, name: bill.name },
-            ],
+            lines: await this.payLines(tx, false, cashAcc, bill.name, x, dust),
           });
           last = await tx.payments.create({
             data: {
@@ -1202,7 +1200,7 @@ export class BillingService {
               createUid: u.id,
             },
           });
-          const residual = round2(Number(bill.amountResidual) - x);
+          const residual = round2(Number(bill.amountResidual) - x - dust);
           await tx.journalEntries.updateMany({
             where: { id: bill.id },
             data: { amountResidual: residual, paymentState: residual <= 0.5 ? 'paid' : 'partial' },
@@ -1272,6 +1270,34 @@ export class BillingService {
   }
 
   // Batalkan pembayaran: jurnal dibalik, jumlahnya kembali ke sisa invoice atau tagihan, status SO dan PO dihitung ulang
+  // Sisa Rp 0,01–0,50 setelah pembayaran (dokumen dianggap lunas) ikut diselesaikan sebagai selisih pembulatan di
+  // jurnal pembayaran yang sama, supaya piutang/utang di buku besar benar-benar nol dan pembatalan ikut membaliknya.
+  private dust(residual: number, amount: number) {
+    const left = round2(residual - amount);
+    return left > 0.005 && left <= 0.5 ? left : 0;
+  }
+  private async payLines(tx: any, isCust: boolean, cashAcc: number, name: string, amount: number, dust: number) {
+    const label = 'Selisih pembulatan pembayaran';
+    if (isCust)
+      return [
+        { accountId: cashAcc, debit: amount, name },
+        ...(dust ? [{ accountId: await this.journal.map('roundingExpense', tx), debit: dust, name: label }] : []),
+        { accountId: await this.journal.map('receivable', tx), credit: round2(amount + dust), name },
+      ];
+    return [
+      { accountId: await this.journal.map('payable', tx), debit: round2(amount + dust), name },
+      { accountId: cashAcc, credit: amount, name },
+      ...(dust ? [{ accountId: await this.journal.map('roundingIncome', tx), credit: dust, name: label }] : []),
+    ];
+  }
+  // piutang (pelanggan) atau utang (principal) yang diselesaikan sebuah jurnal pembayaran
+  private async settledBy(tx: any, moveId: number, isCust: boolean, fallback: number) {
+    const acc = await this.journal.map(isCust ? 'receivable' : 'payable', tx);
+    const lines = await tx.journalEntryLines.findMany({ where: { moveId, accountId: acc } });
+    const x = round2(lines.reduce((a: number, l: any) => a + Number(isCust ? l.credit : l.debit), 0));
+    return x > 0 ? x : fallback;
+  }
+
   async cancelPayment(u: AuthUser, id: number) {
     const p = await this.payment(id);
     if (p.state === 'cancel') fail('Pembayaran sudah dibatalkan');
@@ -1295,7 +1321,8 @@ export class BillingService {
       const msg = `Pembayaran ${p.name} sebesar ${rupiah(p.amount)} dibatalkan dengan jurnal pembalik ${rv.name}`;
       if (p.invoiceId) {
         const inv = must(await tx.journalEntries.findFirst({ where: { id: p.invoiceId } }), 'Invoice');
-        const residual = round2(Math.min(Number(inv.amountResidual) + Number(p.amount), Number(inv.amountTotal)));
+        const settled = await this.settledBy(tx, p.moveId, inv.moveType === 'out_invoice', Number(p.amount));
+        const residual = round2(Math.min(Number(inv.amountResidual) + settled, Number(inv.amountTotal)));
         await tx.journalEntries.updateMany({
           where: { id: inv.id },
           data: {

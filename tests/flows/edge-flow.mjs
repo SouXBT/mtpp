@@ -1931,5 +1931,45 @@ await test('Revisi: batal SO setelah barang PO principal diterima semua', async 
   check(st.free === 4 && st.reserved === 0, `stok bebas ${st.free} setelah SO batal`);
 });
 
+await test('M1 barang gudang dan dropship tidak boleh dalam satu SO', async () => {
+  const gns = code('GNS-150KVA');
+  const p = await newProduct();
+  const p2 = await newProduct();
+  await rejected(
+    quote(regular, [line(p, 1), line(gns, 1)]),
+    400,
+    /gudang saja atau barang dropship saja/,
+    'penawaran baru campuran gudang + dropship',
+  );
+  const q = await quote(regular, [line(p, 1)]);
+  const d = await call(S, 'GET', `/sales-orders/${q.id}`);
+  await rejected(
+    call(S, 'PATCH', `/sales-orders/${q.id}`, {
+      lines: [...d.lines.map((l) => line({ id: l.productId }, l.productUomQty)), line(gns, 1)],
+    }),
+    400,
+    /Pindahkan .*GNS-150KVA/,
+    'menambah baris dropship ke penawaran gudang',
+  );
+  await rejected(
+    quote(regular, [line(p, 1), line(p2, 1, { mtppIsDropship: true })]),
+    400,
+    /gudang saja atau barang dropship saja/,
+    'baris yang ditandai dropship manual di samping barang gudang',
+  );
+  const qd = await quote(regular, [line(gns, 1), line(p, 1, { mtppIsDropship: true })]);
+  check(!!qd.id, 'SO yang semua barisnya dropship tetap boleh');
+  const qs = await quote(regular, [line(p, 1), line(p2, 2)]);
+  check(!!qs.id, 'SO yang semua barisnya barang gudang tetap boleh');
+  // penawaran lama yang terlanjur campuran (sebelum aturan ini): tidak dapat dikonfirmasi sampai dipecah
+  psqlNav(`update sales_order_lines set mtpp_is_dropship = true where order_id = ${qs.id} and product_id = ${p2.id}`);
+  await rejected(
+    call(S, 'POST', `/sales-orders/${qs.id}/confirm`, { clientOrderRef: 'PO-CAMPUR' }),
+    400,
+    /gudang saja atau barang dropship saja/,
+    'penawaran lama campuran tidak dapat dikonfirmasi',
+  );
+});
+
 console.log(`\nRingkasan edge-flow: ${passed} lulus, ${failed} gagal`);
 process.exit(failed ? 1 : 0);

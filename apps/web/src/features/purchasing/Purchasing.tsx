@@ -23,7 +23,7 @@ import dayjs from 'dayjs';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth, useCan } from '../../app/auth';
 import { useFetch, useQueryState } from '../../shared/hooks';
-import { api, idr, nf, openFile, paymentForm, qf, rp, run, tgl, today } from '../../shared/lib';
+import { api, idr, nf, openFile, paymentForm, qf, rp, run, rupiahInput, tgl, today } from '../../shared/lib';
 import { EmailTag, LABEL, emptyText, PageHead, Pill, RelatedBar, SearchBar, StatusBar } from '../../shared/ui';
 import { GroupSelect, groupCols, groupRows } from '../../shared/ui';
 import Chatter from '../../shared/Chatter';
@@ -781,6 +781,7 @@ export function PODetail() {
                           editable ? (
                             <InputNumber
                               min={0}
+                              precision={2}
                               value={v}
                               onChange={(x) => {
                                 const ls = [...o.lines];
@@ -802,8 +803,7 @@ export function PODetail() {
                               min={0}
                               value={v}
                               style={{ width: 150 }}
-                              formatter={(x) => Number(x || 0).toLocaleString('id-ID')}
-                              parser={(x) => Number(String(x).replace(/\./g, '')) as any}
+                              {...rupiahInput}
                               onChange={(x) => {
                                 const ls = [...o.lines];
                                 ls[i] = { ...l, priceUnit: x };
@@ -1044,8 +1044,7 @@ function RefundModal({ o, onClose }: { o: any; onClose: (ok?: boolean) => void }
         min={0}
         style={{ width: '100%' }}
         value={v.amount}
-        formatter={(x) => Number(x || 0).toLocaleString('id-ID')}
-        parser={(x) => Number(String(x).replace(/\./g, '')) as any}
+        {...rupiahInput}
         onChange={(x) => setV({ ...v, amount: x })}
       />
       <div className="muted" style={{ marginTop: 10 }}>

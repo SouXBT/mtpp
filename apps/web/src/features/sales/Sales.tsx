@@ -34,7 +34,7 @@ import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom
 import type { ShellContext } from '../../app/Shell';
 import { useAuth, useCan } from '../../app/auth';
 import { useFetch, useQueryState } from '../../shared/hooks';
-import { api, idr, nf, openFile, paymentForm, pct, qf, rp, run, tgl, today } from '../../shared/lib';
+import { api, idr, nf, openFile, paymentForm, pct, qf, rp, run, rupiahInput, tgl, today } from '../../shared/lib';
 import { EmailTag, LABEL, emptyText, PageHead, Pill, RelatedBar, SearchBar, StatusBar } from '../../shared/ui';
 import { GroupSelect, groupCols, groupRows } from '../../shared/ui';
 import Chatter from '../../shared/Chatter';
@@ -1131,7 +1131,13 @@ export function SalesDetail() {
                         align: 'right',
                         render: (v, l, i) =>
                           canEdit ? (
-                            <InputNumber min={0} value={v} onChange={(x) => setQty(i, x)} style={{ width: 90 }} />
+                            <InputNumber
+                              min={0}
+                              precision={2}
+                              value={v}
+                              onChange={(x) => setQty(i, x)}
+                              style={{ width: 90 }}
+                            />
                           ) : (
                             `${qf(v)} ${l.uom || ''}`
                           ),
@@ -1183,8 +1189,7 @@ export function SalesDetail() {
                                 min={0}
                                 value={v}
                                 style={{ width: 140 }}
-                                formatter={(x) => Number(x || 0).toLocaleString('id-ID')}
-                                parser={(x) => Number(String(x).replace(/\./g, '')) as any}
+                                {...rupiahInput}
                                 onChange={(x) => setLine(i, { priceUnit: x, priceManual: true })}
                               />
                               {l.belowCost && (
@@ -1222,6 +1227,7 @@ export function SalesDetail() {
                             <InputNumber
                               min={0}
                               max={100}
+                              precision={2}
                               value={v}
                               style={{ width: 70 }}
                               onChange={(x) => setLine(i, { discount: x, priceManual: true })}
@@ -1283,6 +1289,17 @@ export function SalesDetail() {
                         : []),
                     ]}
                   />
+                  {canEdit &&
+                    lines.some((l) => l.productId && l.mtppIsDropship) &&
+                    lines.some((l) => l.productId && !l.mtppIsDropship) && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginTop: 10 }}
+                        message="Barang gudang dan barang dropship tidak boleh dalam satu sales order"
+                        description="Hapus barang dropship dari penawaran ini, lalu buat penawaran terpisah untuk barang dropship (atau sebaliknya)."
+                      />
+                    )}
                   {canEdit && (
                     <Button
                       type="dashed"
@@ -1801,8 +1818,7 @@ export function PaymentFields({
           disabled={lockAmount}
           style={{ width: '100%' }}
           value={v.amount}
-          formatter={(x) => Number(x || 0).toLocaleString('id-ID')}
-          parser={(x) => Number(String(x).replace(/\./g, '')) as any}
+          {...rupiahInput}
           onChange={(x) => setV({ ...v, amount: x })}
         />
       </div>

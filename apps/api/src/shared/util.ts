@@ -127,3 +127,12 @@ export const terbilang = (n: number) => {
   const s = Math.round(n) === 0 ? 'nol' : tb(Math.round(n));
   return (s.charAt(0).toUpperCase() + s.slice(1) + ' rupiah').replace(/\s+/g, ' ');
 };
+
+// Satu sales order berisi barang gudang saja atau barang dropship saja (keputusan pemilik, 13 Desember 2026):
+// pesanan campuran dipecah menjadi dua sales order supaya alur kirim, uang muka, dan invoice tidak bercampur.
+export function mixedRouteMessage(lines: { name?: string | null; mtppIsDropship?: boolean | null }[]) {
+  const drop = lines.filter((l) => !!l.mtppIsDropship);
+  if (!drop.length || drop.length === lines.length) return null;
+  const names = drop.map((l) => l.name || 'barang dropship').join(', ');
+  return `Satu sales order hanya boleh berisi barang gudang saja atau barang dropship saja. Pindahkan ${names} ke sales order terpisah.`;
+}

@@ -229,11 +229,13 @@ const weighted = () => {
     if (Number(p.listPrice) <= 300e6 || chance(0.15)) return p;
   }
 };
+// satu SO berisi barang gudang saja atau dropship saja (SO campuran ditolak sistem); kira-kira 1 dari 7 pesanan dropship
 const orderLines = () => {
   const n = int(1, 3);
+  const drop = dropItems.length > 0 && chance(0.14);
   const lines = [];
   for (let i = 0; i < n; i++) {
-    const p = chance(0.05) && dropItems.length ? pick(dropItems) : weighted();
+    const p = drop ? pick(dropItems) : weighted();
     if (!lines.some((l) => l.productId === p.id)) lines.push({ productId: p.id, productUomQty: qtyFor(p) });
   }
   return lines;

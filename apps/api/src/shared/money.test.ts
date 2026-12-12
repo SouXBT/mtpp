@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { round2, roundRp, terbilang } from './util';
+import { mixedRouteMessage, round2, roundRp, terbilang } from './util';
 import { SettingsService } from './settings.service';
 import { salePayments } from './status';
 import { StockService } from '../modules/stock/stock.service';
@@ -62,4 +62,16 @@ test('SO yang dikonfirmasi lebih dulu memiliki stok lebih dulu', async () => {
 });
 test('terbilang rupiah', () => {
   assert.match(terbilang(1500).toLowerCase(), /seribu lima ratus/);
+});
+
+test('sales order tidak boleh mencampur barang gudang dan dropship', () => {
+  assert.equal(mixedRouteMessage([{ mtppIsDropship: false }, { mtppIsDropship: null }]), null);
+  assert.equal(mixedRouteMessage([{ mtppIsDropship: true }, { mtppIsDropship: true }]), null);
+  assert.equal(mixedRouteMessage([]), null);
+  const m = mixedRouteMessage([
+    { name: 'Trafo', mtppIsDropship: false },
+    { name: 'Genset', mtppIsDropship: true },
+  ]);
+  assert.match(String(m), /gudang saja atau barang dropship saja/);
+  assert.match(String(m), /Pindahkan Genset/);
 });

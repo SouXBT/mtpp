@@ -385,13 +385,14 @@ export class PurchasingService {
         const lines = b.lines.map((l: any) => ({
           productId: l.productId,
           name: l.name,
-          productQty: Number(l.productQty),
-          priceUnit: Number(l.priceUnit),
-          priceSubtotal: round2(Number(l.productQty) * Number(l.priceUnit)),
+          // dibulatkan ke 2 desimal seperti kolomnya, supaya subtotal dihitung dari angka yang tersimpan
+          productQty: round2(Number(l.productQty)),
+          priceUnit: round2(Number(l.priceUnit)),
+          priceSubtotal: round2(round2(Number(l.productQty)) * round2(Number(l.priceUnit))),
           mtppSaleLineId: l.mtppSaleLineId || null,
           datePlanned: head.datePlanned || o.datePlanned,
         }));
-        if (lines.some((l: any) => !(l.productQty > 0))) fail('Kuantitas harus lebih dari 0');
+        if (lines.some((l: any) => !(l.productQty > 0))) fail('Kuantitas harus paling sedikit 0,01');
         const noPrice = lines.find((l: any) => !(l.priceUnit > 0));
         if (noPrice) fail(`Harga principal untuk ${noPrice.name} belum ada atau sudah tidak berlaku`);
         for (const nl of lines) {

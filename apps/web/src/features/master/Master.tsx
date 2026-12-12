@@ -19,7 +19,7 @@ import { PlusOutlined } from '@ant-design/icons';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth, useCan } from '../../app/auth';
 import { useFetch, useQueryState } from '../../shared/hooks';
-import { api, idr, nf, run, tgl } from '../../shared/lib';
+import { api, idr, nf, run, rupiahInput, tgl } from '../../shared/lib';
 import { PageHead } from '../../shared/ui';
 import Crud from '../../shared/Crud';
 import Chatter from '../../shared/Chatter';
@@ -621,12 +621,7 @@ export function ProductDetail() {
             </Col>
             <Col xs={24} md={6}>
               <Form.Item name="listPrice" label="Harga jual (Rp)">
-                <InputNumber
-                  style={{ width: '100%' }}
-                  min={0}
-                  formatter={(x) => Number(x || 0).toLocaleString('id-ID')}
-                  parser={(x) => Number(String(x).replace(/\./g, '')) as any}
-                />
+                <InputNumber style={{ width: '100%' }} min={0} {...rupiahInput} />
               </Form.Item>
             </Col>
             <Col xs={24} md={18}>

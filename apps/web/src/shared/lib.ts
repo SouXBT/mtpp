@@ -113,6 +113,19 @@ export const nf = (n: any, d = 0) =>
   Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
 // rupiah selalu dengan dua desimal, mis. 1.500.000,00
 export const idr = (n: any) => nf(n, 2);
+// input rupiah gaya Indonesia (titik ribuan, koma desimal): 33.333,33 <-> 33333.33, paling banyak 2 desimal
+export const rupiahInput = {
+  precision: 2,
+  formatter: (v: any) => {
+    if (v === undefined || v === null || v === '') return '';
+    const [i, d] = String(v).split('.');
+    return i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (d !== undefined ? ',' + d : '');
+  },
+  parser: (s: any) =>
+    String(s ?? '')
+      .replace(/\./g, '')
+      .replace(',', '.') as any,
+};
 export const rp = (n: any) => 'Rp ' + idr(n);
 export const qf = (n: any) => nf(n, Number(n) % 1 ? 2 : 0);
 export const pct = (n: any) => nf(n, 1) + '%';

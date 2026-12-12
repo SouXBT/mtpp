@@ -111,7 +111,6 @@ const q1 = await call(S, 'POST', '/sales-orders', {
   lines: [
     { productId: id('MCB-3P-63'), productUomQty: 60 },
     { productId: id('KBL-NYY-4X50'), productUomQty: 200, discount: 2 },
-    { productId: id('GNS-150KVA'), productUomQty: 1 },
   ],
 });
 ok(/^PN\/MTPP\/\d{4}\/\d{2}\/\d{4}$/.test(q1.name), `penawaran ${q1.name} dibuat`);
@@ -147,6 +146,26 @@ ok(
   so1.state === 'sale' && /^SO\/MTPP\/\d{4}\/\d{2}\/\d{4}$/.test(so1.name) && so1.quotationNumber === q1.name,
   `${q1.name} dikonfirmasi menjadi sales order ${so1.name}, total Rp ${so1.amountTotal.toLocaleString('id-ID')}`,
 );
+// barang dropship tidak boleh satu SO dengan barang gudang: genset dipesan lewat SO tersendiri
+await expectFail(
+  call(S, 'POST', '/sales-orders', {
+    partnerId: cNew.id,
+    lines: [
+      { productId: id('MCB-3P-63'), productUomQty: 1 },
+      { productId: id('GNS-150KVA'), productUomQty: 1 },
+    ],
+  }),
+  400,
+  'SO campuran barang gudang + dropship ditolak',
+);
+const q1x = await call(S, 'POST', '/sales-orders', {
+  partnerId: cNew.id,
+  partnerShippingId: cNew.children?.find?.((x) => x.type === 'delivery')?.id,
+  lines: [{ productId: id('GNS-150KVA'), productUomQty: 1 }],
+});
+await call(S, 'POST', `/sales-orders/${q1x.id}/confirm`, { clientOrderRef: 'PO-APL-0921' });
+const so1x = await call(S, 'GET', `/sales-orders/${q1x.id}`);
+ok(so1x.state === 'sale', `SO dropship terpisah ${so1x.name} untuk pesanan yang sama`);
 
 // ---------- pelanggan tetap ----------
 const q2 = await call(S, 'POST', '/sales-orders', {
@@ -176,7 +195,8 @@ ok(
 );
 const pos1 = await call(F, 'POST', `/purchase-orders/from-sale/${q1.id}`);
 const pos2 = await call(F, 'POST', `/purchase-orders/from-sale/${q2.id}`);
-const allPo = [...(Array.isArray(pos1) ? pos1 : [pos1]), ...(Array.isArray(pos2) ? pos2 : [pos2])];
+const pos1x = await call(F, 'POST', `/purchase-orders/from-sale/${q1x.id}`);
+const allPo = [...pos1, ...pos2, ...pos1x];
 ok(allPo.length >= 3, `${allPo.length} PO Principal dibuat (dropship dipisah)`);
 await expectFail(call(F, 'POST', `/purchase-orders/from-sale/${q2.id}`), 400, 'PO ganda untuk kekurangan yang sama');
 // uang muka ke principal: tanpa DP konfirmasi ditolak, Pimpinan dapat mengecualikan dengan alasan
@@ -273,6 +293,8 @@ await call(F, 'POST', '/payments', {
 });
 await expectFail(call(O, 'POST', `/transfers/from-sale/${q1.id}`), 400, 'surat jalan saat baru dibayar 30%');
 // pelanggan baru DP 30%: PO dropship dikirim dan uang muka ke principal dibayar; konfirmasi (surat jalan) setelah lunas
+const dpx = Math.round(so1x.amountTotal * 0.3);
+await call(F, 'POST', '/payments', { saleId: q1x.id, amount: dpx, method: 'BNK', memo: 'Uang muka genset' });
 for (const po of heldPo) {
   await call(F, 'POST', `/purchase-orders/${po.id}/send`, {});
   await payDp(F, po.id);
@@ -287,6 +309,12 @@ await call(F, 'POST', '/payments', {
   amount: so1.amountTotal - Math.round(so1.amountTotal * 0.3),
   method: 'BNK',
   memo: 'Pelunasan',
+});
+await call(F, 'POST', '/payments', {
+  saleId: q1x.id,
+  amount: so1x.amountTotal - dpx,
+  method: 'BNK',
+  memo: 'Pelunasan genset',
 });
 for (const po of heldPo) await call(F, 'POST', `/purchase-orders/${po.id}/confirm`);
 if (heldPo.length) ok(true, `${heldPo.length} PO dropship dikonfirmasi setelah pelanggan baru lunas`);
