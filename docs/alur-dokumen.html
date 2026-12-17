@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alur dokumen MTPP</title>
+<meta name="claude:search" content="Panduan alur order sistem distribusi per peran, dari penawaran, sales order, PO principal, penerimaan barang, surat jalan, invoice sampai pembayaran. Berisi diagram swimlane, contoh langkah demi langkah dengan nama tombol, pelanggan baru, dropship, cicilan, masa tenggang, stok minimum, pengaman akuntansi, batasan sistem seperti tidak adanya retur barang, dan matriks hak akses tiap grup. Mirip SOP atau manual pengguna proses order-to-cash.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#140f0e);--ink:light-dark(#1c1716,#f2ebe8);--mute:light-dark(#6b605d,#b3a7a3);--red:light-dark(#90241D,#e46a5f);--redbg:light-dark(#90241D,#5a1712);--lane:light-dark(#f6f1ef,#1e1715);--lane2:light-dark(#fff,#140f0e);--line:light-dark(#ddd3d0,#3a2f2c);--box:light-dark(#fff,#241b19);--hl:light-dark(#fbeceb,#3a1c19)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.alt{background:var(--lane)}
+header{background:var(--redbg);color:#fff}
+header h1{font-size:clamp(32px,5vw,52px);line-height:1.05;font-weight:800;font-stretch:112%;margin:0 0 12px}
+header p{max-width:70ch;margin:0 0 8px;color:#f6dedb}
+header a{color:#fff}
+nav{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:18px;font-size:15px}
+nav a{color:#fff;font-weight:600}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;font-weight:800;font-stretch:112%;margin:0 0 6px}
+h3{font-size:19px;margin:0 0 4px}
+.lead{color:var(--mute);margin:0 0 20px;max-width:72ch}
+figure{margin:0}
+.scroll{overflow-x:auto}
+svg.flow{display:block;width:100%;min-width:900px;height:auto;font-family:Archivo,system-ui,sans-serif}
+figcaption{color:var(--mute);font-size:14px;margin-top:10px;max-width:80ch}
+.chain{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px;padding:0;list-style:none;font-size:14px}
+.chain li{background:var(--bg);border:1px solid var(--line);padding:4px 10px;border-radius:20px}
+.alt .chain li{background:var(--bg)}
+.chain li+li::before{content:"→ ";color:var(--red)}
+.st{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.st>li{background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--red);padding:14px 18px}
+.st h4{margin:0 0 8px;font-size:17px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.st h4 .n{color:var(--red);font-weight:800}
+.r{font-size:13px;font-weight:700;color:#fff;background:var(--red);padding:1px 8px;border-radius:3px}
+.r.p{background:#5b4a46}.r.o{background:#7a5a1d}.r.s{background:#2f5d50}.r.a{background:#444}.r.f{background:var(--red)}
+dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 14px;margin:0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0}
+.b{font-weight:700;background:var(--hl);padding:0 5px;border-radius:3px;white-space:nowrap}
+.new{display:inline-block;font-size:12px;font-weight:700;color:var(--red);border:1px solid var(--red);border-radius:3px;padding:0 5px;margin-left:4px;vertical-align:1px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:36px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600;border-bottom:2px solid var(--ink)}
+td:first-child{font-weight:700}
+code{font-size:13px;background:var(--hl);padding:1px 5px;border-radius:3px;white-space:nowrap}
+.mx td,.mx th{text-align:center;font-size:14px}.mx td:first-child,.mx th:first-child{text-align:left}
+.mx .w{color:var(--red);font-weight:700}
+.note{font-size:14px;color:var(--mute);margin-top:10px;max-width:80ch}
+.chg{columns:2 340px;column-gap:36px;margin:0;padding-left:20px}
+.chg li{break-inside:avoid;margin-bottom:8px}
+.chg b{color:var(--red)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:400;color:var(--mute)}.stack td:empty{display:none}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:6px}}
+@media print{@page{size:A4;margin:12mm}:root{color-scheme:light}body{font-size:12px}header nav{display:none}.band{padding:14px 0}.scroll{overflow:visible}svg.flow{min-width:0}.st>li,tr,.gate,dl,figure{break-inside:avoid}#alur{break-before:page}h2,h3,h4{break-after:avoid}header,.r,.alt{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>Alur order dan peran</h1>
+<p>Panduan ini menjelaskan bagaimana satu pesanan berjalan dari penawaran sampai lunas: siapa yang bertindak di setiap langkah, tombol apa yang diklik, dan apa hasilnya. Ini versi terbaru dari <b>docs/order-flow.pdf</b> (28 November 2026), sudah disesuaikan dengan aturan di branch <b>revisi-dosen</b> (commit 4feadd5, 13 Desember 2026). Nama tombol ditulis persis seperti di layar. Aplikasi bisa dibuka di http://localhost:8080.</p>
+<nav class="scroll"><a href="#berubah">Yang berubah</a><a href="#alur">Alur</a><a href="#jalur">4 jalur</a><a href="#peran">Peran</a><a href="#siapkan">Persiapan</a><a href="#c1">Contoh 1</a><a href="#c2">Contoh 2</a><a href="#c3">Dropship</a><a href="#c4">Cicilan</a><a href="#telat">Terlambat bayar</a><a href="#bayar">Pembayaran</a><a href="#stok">Stok minimum</a><a href="#principal">Principal</a><a href="#akun">Akuntansi</a><a href="#navigasi">Navigasi</a><a href="#ubah">Kalau berubah</a><a href="#pantau">Halaman per peran</a><a href="#batasan">Batasan sistem</a><a href="#akses">Hak akses</a></nav>
+</div></header>
+
+<section class="band" id="berubah"><div class="in">
+<h2>Yang berubah sejak versi 28 November</h2>
+<p class="lead">Bagian yang terdampak ditandai <span class="new">baru</span> di langkah-langkah di bawah.</p>
+<ol class="chg">
+<li><b>Admin memegang semua hak akses.</b> Sekarang Admin bisa membuka dan memproses order, termasuk melihat harga pokok.</li>
+<li><b>Surat jalan tidak lagi divalidasi sekali jalan.</b> Alurnya sekarang: cetak, lalu <span class="b">Kirim (barang keluar)</span>, lalu <span class="b">Konfirmasi Diterima</span> dengan bukti terima.</li>
+<li><b>Invoice harus dicetak dulu</b> sebelum tombol <span class="b">Posting</span> bisa dipakai.</li>
+<li><b>Pelanggan lama wajib membayar uang muka minimal 30%</b> dari total SO sebelum surat jalan dibuat.</li>
+<li><b>DP pada proforma hanya dalam persen.</b> Setelah proforma uang muka terbit, persennya tidak bisa diubah.</li>
+<li><b>Dropship:</b> DP pelanggan harus masuk sebelum PO dikirim. Untuk pelanggan baru, SO harus lunas sebelum PO dikonfirmasi. Saat barang sampai, Operasional mencatat No. SJ principal dan bukti terima.</li>
+<li><b>Satu SO berisi barang gudang saja atau barang dropship saja.</b> SO campuran ditolak saat disimpan dan saat dikonfirmasi.</li>
+<li><b>Nominal pakai 2 desimal.</b> Kalau pembayaran menyisakan Rp 0,01–0,50, dokumennya dianggap lunas dan sisanya dibukukan sebagai selisih pembulatan.</li>
+<li><b>Saldo kas/bank yang akan minus</b> memunculkan peringatan. Transaksi baru dicatat kalau pengguna memilih <i>Tetap lanjutkan</i>.</li>
+<li><b>Stok minimum punya empat status:</b> Aman, Sudah dipesan, Perlu dipesan, Tidak bisa dipesan.</li>
+<li><b>Menu baru Penagihan › Menunggu Pembayaran</b> berisi daftar SO yang tertahan karena belum memenuhi syarat bayar.</li>
+<li><b>Cicilan:</b> nominal pembayaran sama dengan nominal termin yang sedang ditagih.</li>
+</ol>
+</div></section>
+
+<section class="band alt" id="alur"><div class="in">
+<h2>Satu pesanan, dari kiri ke kanan</h2>
+<p class="lead">Semua jalur bertemu di surat jalan. Satu pesanan bisa menempuh beberapa jalur sekaligus, misalnya 40 unit dikirim dari stok sementara 460 unit menunggu PO. Di detail sales order, kotak <b>Berikutnya</b> menunjukkan siapa yang harus bertindak.</p>
+<figure>
+<div class="scroll">
+<svg class="flow" viewBox="0 0 1130 440" role="img" aria-label="Diagram swimlane: Sales membuat penawaran dan sales order; Finance memesan ke principal, membayar uang muka, menerima pembayaran pelanggan, memposting invoice; Operasional menerima barang, membuat surat jalan dan mengonfirmasi penerimaan; Pimpinan memberi pengecualian.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--red)"/></marker>
+</defs>
+<!-- lanes -->
+<rect x="0" y="20" width="1130" height="80" fill="var(--lane)"/>
+<rect x="0" y="100" width="1130" height="155" fill="var(--lane2)"/>
+<rect x="0" y="255" width="1130" height="100" fill="var(--lane)"/>
+<rect x="0" y="355" width="1130" height="80" fill="var(--lane2)"/>
+<g stroke="var(--line)"><line x1="0" y1="100" x2="1130" y2="100"/><line x1="0" y1="255" x2="1130" y2="255"/><line x1="0" y1="355" x2="1130" y2="355"/><line x1="110" y1="20" x2="110" y2="435"/></g>
+<g font-size="14" font-weight="800" fill="var(--red)">
+<text x="12" y="64">Sales</text>
+<text x="12" y="150">Finance</text>
+<text x="12" y="166" font-size="11" font-weight="400" fill="var(--mute)">principal ↑</text>
+<text x="12" y="220" font-size="11" font-weight="400" fill="var(--mute)">pelanggan ↓</text>
+<text x="12" y="309">Operasional</text>
+<text x="12" y="394">Pimpinan</text>
+</g>
+<!-- edges -->
+<g fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ar)">
+<path d="M232 60H246"/>
+<path d="M290 82V145H340"/>
+<path d="M290 145V215H340"/>
+<path d="M444 145H452"/>
+<path d="M556 145H564"/>
+<path d="M668 145H730V279"/>
+<path d="M780 305H788"/>
+<path d="M760 283V170H788"/>
+<path d="M892 145H900"/>
+<path d="M892 305H900"/>
+<path d="M866 283V215H900"/>
+<path d="M1004 215H1012"/>
+</g>
+<path d="M262 82V345H822V331" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ar)"/>
+<path d="M444 215H822V279" fill="none" stroke="var(--red)" stroke-width="2" marker-end="url(#arr)"/>
+<g fill="none" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr)">
+<path d="M618 368V171"/>
+<path d="M846 368V331"/>
+</g>
+<!-- edge labels -->
+<g font-size="11" fill="var(--mute)">
+<text x="296" y="139">stok kurang</text>
+<text x="296" y="209">syarat bayar</text>
+<text x="300" y="341">stok cukup</text>
+<text x="560" y="209" fill="var(--red)" font-weight="700">DP ≥30% / lunas (pelanggan baru)</text>
+<text x="674" y="139">principal kirim</text>
+<text x="872" y="248">dasar invoice</text>
+</g>
+<!-- nodes -->
+<g font-size="12" text-anchor="middle">
+<g><rect x="120" y="38" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="170" y="56" font-weight="700" fill="var(--ink)">Penawaran</text><text x="170" y="72" fill="var(--mute)" font-size="11">PN · + PO pelanggan</text></g>
+<g><rect x="232" y="38" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="282" y="56" font-weight="700" fill="var(--ink)">Sales Order</text><text x="282" y="72" fill="var(--mute)" font-size="11">SO · konfirmasi</text></g>
+<g><rect x="344" y="123" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="394" y="141" font-weight="700" fill="var(--ink)">PO Principal</text><text x="394" y="157" fill="var(--mute)" font-size="11">PO · kirim</text></g>
+<g><rect x="456" y="123" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="506" y="141" font-weight="700" fill="var(--ink)">Uang muka 30%</text><text x="506" y="157" fill="var(--mute)" font-size="11">ke principal · BNK</text></g>
+<g><rect x="568" y="123" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="618" y="141" font-weight="700" fill="var(--ink)">Konfirmasi PO</text><text x="618" y="157" fill="var(--mute)" font-size="11">PO · purchase</text></g>
+<g><rect x="792" y="123" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="842" y="141" font-weight="700" fill="var(--ink)">Tagihan</text><text x="842" y="157" fill="var(--mute)" font-size="11">BILL · − uang muka</text></g>
+<g><rect x="904" y="123" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="954" y="141" font-weight="700" fill="var(--ink)">Bayar sisa</text><text x="954" y="157" fill="var(--mute)" font-size="11">70% · BNK</text></g>
+<g><rect x="344" y="193" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--red)" stroke-width="2"/><text x="394" y="211" font-weight="700" fill="var(--ink)">Proforma / DP</text><text x="394" y="227" fill="var(--mute)" font-size="11">PI · bukti transfer</text></g>
+<g><rect x="904" y="193" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="954" y="211" font-weight="700" fill="var(--ink)">Invoice</text><text x="954" y="227" fill="var(--mute)" font-size="11">INV · cetak, posting</text></g>
+<g><rect x="1016" y="193" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="1066" y="211" font-weight="700" fill="var(--ink)">Pembayaran</text><text x="1066" y="227" fill="var(--mute)" font-size="11">BNK/KAS · cicilan</text></g>
+<g><rect x="680" y="283" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="730" y="301" font-weight="700" fill="var(--ink)">Terima barang</text><text x="730" y="317" fill="var(--mute)" font-size="11">RCV · stok +</text></g>
+<g><rect x="792" y="283" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="842" y="301" font-weight="700" fill="var(--ink)">Surat jalan</text><text x="842" y="317" fill="var(--mute)" font-size="11">DO · cetak, kirim</text></g>
+<g><rect x="904" y="283" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--ink)"/><text x="954" y="301" font-weight="700" fill="var(--ink)">Diterima</text><text x="954" y="317" fill="var(--mute)" font-size="11">bukti terima</text></g>
+<g><rect x="568" y="368" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--red)" stroke-dasharray="5 4"/><text x="618" y="386" font-weight="700" fill="var(--ink)">Konfirmasi</text><text x="618" y="402" fill="var(--mute)" font-size="11">tanpa uang muka</text></g>
+<g><rect x="796" y="368" width="100" height="44" rx="4" fill="var(--box)" stroke="var(--red)" stroke-dasharray="5 4"/><text x="846" y="386" font-weight="700" fill="var(--ink)">Izin Kirim</text><text x="846" y="402" fill="var(--mute)" font-size="11">lewat tenggang</text></g>
+</g>
+</svg>
+</div>
+<figcaption>Garis merah adalah syarat bayar pelanggan: pelanggan lama membayar uang muka minimal 30%, pelanggan baru melunasi. Surat jalan tidak bisa dibuat sebelum syarat ini terpenuhi. Kotak putus-putus adalah pengecualian yang hanya bisa diberikan Pimpinan. Pembayaran sisa tagihan principal bisa dilakukan kapan saja, karena pengiriman hanya menunggu barangnya ada di gudang.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="jalur"><div class="in">
+<h2>Empat jalur: jenis barang × jenis pelanggan</h2>
+<p class="lead">Setelah sales order dikonfirmasi, jalurnya ditentukan oleh dua hal: barangnya dari gudang atau dropship, dan pelanggannya baru atau lama. Persen DP bawaan 30% dan bisa diatur.</p>
+<table class="stack">
+<thead><tr><th>Jalur</th><th>Urutan</th><th>Kapan barang boleh jalan</th><th>Cicilan</th></tr></thead>
+<tbody>
+<tr><td>Gudang, pelanggan baru</td><td>SO → proforma DP (atau langsung lunas) → bayar DP → bayar sisa sampai lunas → surat jalan → kirim → diterima → invoice (uang muka otomatis memotong, sisa Rp 0)</td><td>Setelah SO lunas</td><td>Tidak</td></tr>
+<tr><td>Gudang, pelanggan lama</td><td>SO → DP ≥30% → surat jalan → kirim → diterima → invoice (dipotong DP) → bayar lunas atau cicilan</td><td>Setelah DP ≥30%</td><td>Ya, di invoice</td></tr>
+<tr><td>Dropship, pelanggan baru</td><td>SO → DP pelanggan ≥30% → kirim PO + DP 30% ke principal → pelanggan melunasi → konfirmasi PO (surat jalan dropship terbit, principal mengirim) → diterima pelanggan → invoice</td><td>Setelah SO lunas (syarat untuk konfirmasi PO)</td><td>Tidak</td></tr>
+<tr><td>Dropship, pelanggan lama</td><td>SO → DP pelanggan ≥30% → kirim PO + DP 30% ke principal → konfirmasi PO (surat jalan dropship terbit, principal mengirim) → diterima pelanggan → invoice → bayar lunas atau cicilan</td><td>Setelah DP ≥30%</td><td>Ya, di invoice</td></tr>
+</tbody></table>
+<p class="note">Kalau stok barang gudang kurang, Finance memesan dulu ke principal (PO + DP 30%), lalu Operasional menerima barangnya ke gudang. Pada dropship, barang tidak pernah masuk gudang MTPP: principal mengirim langsung ke pelanggan, dan Operasional hanya mengonfirmasi bahwa barang sudah diterima pelanggan.</p>
+</div></section>
+
+<section class="band" id="peran"><div class="in">
+<h2>Siapa mengerjakan apa</h2>
+<p class="lead">Akun di tabel ini berasal dari data awal. Hak akses per menu bisa diubah di Pengaturan › Grup.</p>
+<table class="stack">
+<thead><tr><th>Peran</th><th>Login</th><th>Bekerja di</th><th>Tidak bisa</th></tr></thead>
+<tbody>
+<tr><td>Sales</td><td>sales@mtpp.co.id</td><td>Penjualan: penawaran dan sales order. Juga membuat surat dan berita acara di menu Dokumen.</td><td>Mengubah PO, stok, invoice, akuntansi</td></tr>
+<tr><td>Finance</td><td>finance@mtpp.co.id</td><td>Pengadaan, Penagihan, Akuntansi: PO principal, uang muka, invoice, pembayaran, cicilan, isi ulang stok</td><td>Membuat surat jalan atau penerimaan barang</td></tr>
+<tr><td>Operasional</td><td>operasional@mtpp.co.id</td><td>Stok: penerimaan barang, surat jalan, konfirmasi diterima, stok minimum. Bisa melihat harga beli di PO.</td><td>Melihat penagihan; melihat harga pokok dan margin di SO</td></tr>
+<tr><td>Pimpinan</td><td>pimpinan@mtpp.co.id</td><td>Bisa melihat semua menu. Mengatur term of payment, pricelist penjualan, masa tenggang per pelanggan. Memberi <span class="b">Konfirmasi tanpa Uang Muka</span> dan <span class="b">Izinkan Kirim</span>.</td><td>Membuat order, PO, atau invoice</td></tr>
+<tr><td>Admin <span class="new">baru</span></td><td>admin@mtpp.co.id</td><td>Semua menu dengan hak penuh (buat, baca, ubah, hapus): master data, pengguna dan grup, Pengaturan, impor data, API key, dan semua transaksi</td><td>–</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band alt" id="siapkan"><div class="in">
+<h2>Siapkan sekali, sebelum order pertama</h2>
+<table class="stack">
+<thead><tr><th>Peran</th><th>Yang diisi</th><th>Di mana</th></tr></thead>
+<tbody>
+<tr><td>Admin</td><td>Pelanggan. Pelanggan baru wajib lunas sebelum barang dikirim, kecuali sakelar “Pelanggan baru” dimatikan. Status ini ditetapkan Admin atau Pimpinan.</td><td>Master › Pelanggan</td></tr>
+<tr><td>Admin</td><td>Principal. Setiap principal otomatis mendapat satu gudang.</td><td>Master › Principal</td></tr>
+<tr><td>Admin</td><td>Produk, masing-masing dengan principalnya, dan tanda dropship kalau barangnya dikirim langsung oleh principal</td><td>Master › Produk</td></tr>
+<tr><td>Finance</td><td>Harga beli. Tanpa harga beli, PO ditolak.</td><td>Pengadaan › Pricelist Principal</td></tr>
+<tr><td>Pimpinan</td><td>Term of payment, harga jual khusus, dan masa tenggang per pelanggan (opsional)</td><td>Master › Term of Payment, Pricelist Penjualan, Pelanggan</td></tr>
+<tr><td>Admin</td><td>Uang muka minimal pelanggan (bawaan 30%), uang muka ke principal (bawaan 30%), masa tenggang (bawaan 7 hari), batas bukti terima (7 hari), kunci periode</td><td>Pengaturan › Format Cetak › Penagihan; Pengaturan › Syarat pesanan &amp; pembayaran</td></tr>
+<tr><td>Operasional</td><td>Stok minimum per produk dan gudang</td><td>Stok › Stok Minimum</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" id="c1"><div class="in">
+<h2>Contoh 1: pelanggan lama, stok kurang</h2>
+<p class="lead">Pelanggan memesan 500 unit, tetapi stok hanya ada 40, jadi 460 unit harus dipesan ke principal. Contoh ini melewati semua langkah utama.</p>
+<ul class="chain"><li>Penawaran</li><li>Konfirmasi</li><li>Uang muka 30%</li><li>PO + DP principal</li><li>Terima barang</li><li>Tagihan principal</li><li>Surat jalan</li><li>Diterima</li><li>Invoice</li><li>Pembayaran</li></ul>
+<ol class="st">
+<li><h4><span class="n">1</span> Buat penawaran <span class="r s">Sales</span></h4><dl>
+<dt>Buka</dt><dd>Penjualan › Penawaran, lalu <span class="b">Penawaran baru</span></dd>
+<dt>Isi</dt><dd>Pelanggan (wajib), Berlaku sampai (harus setelah tanggal penawaran, tidak boleh sama), PO Pelanggan, Alamat kirim, Rencana kirim. Term of payment otomatis mengikuti data pelanggan. Di tab Baris Produk, klik <span class="b">Tambah baris</span> untuk setiap produk. Harga terisi sendiri dan bisa diubah. Qty dan harga memakai 2 desimal.</dd>
+<dt>Aturan <span class="new">baru</span></dt><dd>Barang gudang dan barang dropship tidak boleh ada di satu penawaran. Kalau tercampur, form menampilkan peringatan dan penawaran ditolak saat disimpan. Pisahkan menjadi dua penawaran.</dd>
+<dt>Hasil</dt><dd>Nomor seperti <code>PN/MTPP/2026/12/0001</code>. Setelah itu kirim ke pelanggan dengan <span class="b">Kirim Email</span> (status menjadi Terkirim) atau <span class="b">Cetak</span> untuk PDF.</dd></dl></li>
+<li><h4><span class="n">2</span> Pelanggan setuju <span class="r s">Sales</span></h4><dl>
+<dt>Klik</dt><dd><span class="b">Konfirmasi</span>, isi PO Pelanggan di dialog, lalu <span class="b">Konfirmasi</span></dd>
+<dt>Hasil</dt><dd>Nomor berganti menjadi <code>SO/MTPP/2026/12/0001</code> dan baris produk terkunci. Stok bebas langsung terikat ke SO ini; SO yang lebih dulu dikonfirmasi mendapat stok lebih dulu.</dd>
+<dt>Layar</dt><dd>“Berikutnya: Finance membuat PO Principal”, dan untuk 40 unit yang ada di stok: “Finance mencatat uang muka minimal”.</dd></dl></li>
+<li><h4><span class="n">3</span> Uang muka pelanggan minimal 30% <span class="r f">Finance</span> <span class="new">baru</span></h4><dl>
+<dt>Buka</dt><dd>Penagihan › Menunggu Pembayaran, atau langsung dari halaman SO</dd>
+<dt>Klik</dt><dd><span class="b">Proforma Invoice</span> (opsional, untuk menagih), lalu <span class="b">Catat Pembayaran (DP / Lunas)</span> beserta bukti transfer</dd>
+<dt>Hasil</dt><dd>Begitu uang muka mencapai 30% dari total SO, SO ini keluar dari daftar Menunggu Pembayaran dan muncul di Stok › Siap Dikirim. Persennya diatur di Pengaturan › Format Cetak › Penagihan (isi 0 kalau tidak wajib).</dd></dl></li>
+<li><h4><span class="n">4</span> Pesan barang yang kurang <span class="r f">Finance</span></h4><dl>
+<dt>Buka</dt><dd>Pengadaan › Perlu PO Principal, lalu <span class="b">Buat PO</span> di baris SO tersebut</dd>
+<dt>Hasil</dt><dd>Terbit PO baru <code>PO/MTPP/…</code> untuk 460 unit. Jumlah yang dipesan = sisa kirim − stok bebas − yang sudah dipesan. Kalau produknya dari 2 principal, terbit 2 PO.</dd>
+<dt>Klik</dt><dd><span class="b">Kirim Email</span> atau <span class="b">Cetak</span>, lalu <span class="b">Bayar Uang Muka 30%</span>, lalu <span class="b">Konfirmasi</span>. Tombol Konfirmasi baru aktif setelah uang muka terbayar.</dd>
+<dt>Pengecualian</dt><dd>Pimpinan bisa memakai <span class="b">Konfirmasi tanpa Uang Muka</span> dengan menulis alasan. Alasannya tercatat di PO dan di riwayat.</dd></dl></li>
+<li><h4><span class="n">5</span> Barang datang dari principal <span class="r o">Operasional</span></h4><dl>
+<dt>Buka</dt><dd>Stok › Penerimaan Barang, klik baris PO-nya. Kalau semua barang datang, bisa langsung pakai <span class="b">Terima Barang</span> di halaman PO.</dd>
+<dt>Periksa</dt><dd>Kolom Diterima. Turunkan angkanya kalau yang datang kurang; sisanya otomatis menjadi penerimaan susulan.</dd>
+<dt>Hasil</dt><dd><span class="b">Validasi</span> menambah stok fisik. <span class="b">Cetak bukti penerimaan</span> untuk arsip.</dd></dl></li>
+<li><h4><span class="n">6</span> Catat dan bayar tagihan principal <span class="r f">Finance</span></h4><dl>
+<dt>Klik</dt><dd>Di halaman PO: <span class="b">Catat Tagihan</span> (isi nomor tagihan principal, tanggal, file), lalu <span class="b">Posting</span>, lalu <span class="b">Catat Pembayaran</span></dd>
+<dt>Hasil</dt><dd><code>BILL/…</code>. Uang muka 30% otomatis dipotong saat tagihan diposting, jadi yang dibayar tinggal 70%. Nomor tagihan principal tidak boleh dicatat dua kali. Pengiriman ke pelanggan tidak perlu menunggu langkah ini.</dd></dl></li>
+<li><h4><span class="n">7</span> Kirim ke pelanggan <span class="r o">Operasional</span> <span class="new">baru</span></h4><dl>
+<dt>Buka</dt><dd>Stok › Siap Dikirim, lalu <span class="b">Buat Surat Jalan</span>. Kolom Dikirim adalah jumlah yang naik truk; turunkan kalau mengirim sebagian, sisanya menjadi surat jalan susulan.</dd>
+<dt>Klik</dt><dd><span class="b">Cetak surat jalan (3 lembar)</span>. Opsional: <span class="b">Siap Kirim</span> untuk mengisi sopir dan kendaraan. Lalu <span class="b">Kirim (barang keluar)</span>. Tombol Kirim baru aktif setelah surat jalan dicetak.</dd>
+<dt>Hasil</dt><dd>Stok berkurang dan status surat jalan menjadi <i>Dalam Pengiriman</i>.</dd></dl></li>
+<li><h4><span class="n">8</span> Barang diterima pelanggan <span class="r o">Operasional</span> <span class="new">baru</span></h4><dl>
+<dt>Klik</dt><dd><span class="b">Konfirmasi Diterima</span>: isi nama penerima, tanggal diterima, qty diterima, lalu unggah bukti (lembar 1 yang ditandatangani, BAST, atau foto)</dd>
+<dt>Bukti belum ada</dt><dd>Pilih bukti menyusul (WhatsApp, telepon, atau foto) dan isi catatan. Status menjadi <i>Diterima – bukti menyusul</i>. Bukti harus dilengkapi dalam 7 hari lewat <span class="b">Lengkapi Bukti Terima</span>. Kalau lewat batas, surat jalan muncul di lonceng dan di Beranda Operasional.</dd>
+<dt>Ditolak atau rusak</dt><dd>Kalau qty diterima lebih kecil dari qty dikirim, selisihnya kembali ke stok gudang dan sisa SO bisa dikirim ulang.</dd></dl></li>
+<li><h4><span class="n">9</span> Tagih pelanggan <span class="r f">Finance</span> <span class="new">baru</span></h4><dl>
+<dt>Buka</dt><dd>Penagihan › Siap Ditagih, lalu <span class="b">Buat Invoice</span></dd>
+<dt>Klik</dt><dd>Periksa baris, <span class="b">Cetak</span>, lalu <span class="b">Posting</span> (aktif setelah invoice dicetak), lalu <span class="b">Kirim Email</span></dd>
+<dt>Aturan</dt><dd>Tanggal invoice tidak boleh sebelum tanggal surat jalan terakhir. Invoice boleh dibuat sebelum bukti terima ada, tetapi diberi tanda. Kalau setelan <i>Tahan invoice sampai bukti terima lengkap</i> menyala, Finance harus menunggu buktinya (Pimpinan tetap bisa).</dd>
+<dt>Hasil</dt><dd><code>INV/…</code> beserta jurnal piutang, pendapatan, dan PPN. Uang muka dari langkah 3 otomatis memotong piutang.</dd></dl></li>
+<li><h4><span class="n">10</span> Pelanggan membayar <span class="r f">Finance</span></h4><dl>
+<dt>Klik</dt><dd>Di invoice: <span class="b">Catat Pembayaran</span>, isi nominal dan metode, lampirkan bukti transfer (tombol tetap abu-abu kalau belum ada bukti), lalu <span class="b">Catat pembayaran</span></dd>
+<dt>Hasil</dt><dd>Status Lunas, atau Sebagian kalau belum penuh. Kalau sisanya hanya Rp 0,01–0,50, invoice dianggap lunas dan sisanya dibukukan sebagai pembulatan. Kuitansi bisa dicetak dari Penagihan › Pembayaran.</dd></dl></li>
+</ol>
+</div></section>
+
+<section class="band alt" id="c2"><div class="in">
+<h2>Contoh 2: pelanggan baru, stok ada</h2>
+<p class="lead">Pelanggan baru harus melunasi seluruh nilai SO sebelum barang dikirim.</p>
+<ul class="chain"><li>Penawaran</li><li>Konfirmasi</li><li>Proforma</li><li>Pembayaran</li><li>Surat jalan</li><li>Diterima</li><li>Invoice</li></ul>
+<ol class="st">
+<li><h4><span class="n">1–2</span> Penawaran sampai sales order <span class="r s">Sales</span></h4><dl>
+<dt>Lakukan</dt><dd>Sama seperti langkah 1–2 Contoh 1</dd>
+<dt>Layar</dt><dd>“Pelanggan baru: dibayar Rp 0 dari Rp … Surat jalan diterbitkan setelah lunas.” SO ini tidak muncul di Siap Dikirim, dan Operasional melihat <span class="b">Buat Surat Jalan</span> nonaktif.</dd></dl></li>
+<li><h4><span class="n">3</span> Minta pembayaran <span class="r f">Finance</span> <span class="new">baru</span></h4><dl>
+<dt>Klik</dt><dd>Di SO: <span class="b">Proforma Invoice</span>, pilih <span class="b">Uang muka</span> (persen) atau <span class="b">Langsung lunas</span>. Untuk uang muka, isi tanggal pelunasan sisa. Masa tenggang pembayaran paling sedikit 7 hari (bawaan 7) dan paling lama 90 hari. Lalu <span class="b">Terbitkan dan cetak</span> atau <span class="b">Terbitkan dan kirim email</span>.</dd>
+<dt>Aturan</dt><dd>Setelah proforma uang muka terbit, persennya terkunci. Proforma berikutnya hanya bisa <span class="b">Pelunasan sisa</span> setelah uang mukanya dibayar.</dd>
+<dt>Hasil</dt><dd>Nomor <code>PI/…</code>, dicetak dengan “Bayar paling lambat / Pay by”. Proforma tidak membuat jurnal.</dd></dl></li>
+<li><h4><span class="n">4</span> Catat pembayaran <span class="r f">Finance</span></h4><dl>
+<dt>Klik</dt><dd><span class="b">Catat Pembayaran (DP / Lunas)</span>, pilih uang muka (dengan tanggal pelunasan) atau lunasi langsung, lampirkan bukti transfer, lalu <span class="b">Catat pembayaran</span></dd>
+<dt>Hasil</dt><dd>Begitu lunas: “Pelanggan baru: sales order sudah lunas, surat jalan dapat diterbitkan.” Kalau baru DP, layar menunjukkan sisa dan tanggal pelunasannya (merah kalau sudah lewat), dan SO tercantum di Beranda Finance pada kartu <i>Pelanggan baru menunggu pelunasan</i>.</dd></dl></li>
+<li><h4><span class="n">5–7</span> Kirim, diterima, invoice <span class="r o">Operasional</span> <span class="r f">Finance</span></h4><dl>
+<dt>Lakukan</dt><dd>Sama seperti langkah 7–9 Contoh 1. Pembayaran dari langkah 4 otomatis dipakai saat invoice diposting.</dd>
+<dt>Setelahnya</dt><dd>Status pelanggan baru berakhir setelah SO pertamanya lunas dan semua barangnya sudah dikonfirmasi diterima (bukti menyusul juga dihitung).</dd></dl></li>
+</ol>
+</div></section>
+
+<section class="band" id="c3"><div class="in">
+<h2>Contoh 3: dropship <span class="new">baru</span></h2>
+<p class="lead">Principal mengirim barang langsung ke pelanggan, jadi stok MTPP tidak berubah. MTPP tetap menerbitkan surat jalan <code>DO/MTPP/…</code> sebagai dokumen ke pelanggan dan dasar invoice. Di nama produk tertulis “(dropship)”, dan kartu <b>Alur dropship</b> di detail SO menunjukkan langkah mana yang sudah selesai.</p>
+<ul class="chain"><li>SO dropship</li><li>DP pelanggan ≥30%</li><li>Kirim PO + DP principal</li><li>Konfirmasi PO</li><li>Diterima pelanggan</li><li>Invoice</li><li>Pembayaran</li></ul>
+<ol class="st">
+<li><h4><span class="n">1–2</span> Sales order khusus dropship <span class="r s">Sales</span></h4><dl>
+<dt>Lakukan</dt><dd>Sama seperti Contoh 1, tetapi semua barangnya dropship</dd></dl></li>
+<li><h4><span class="n">3</span> Uang muka pelanggan <span class="r f">Finance</span></h4><dl>
+<dt>Aturan</dt><dd>Berlaku untuk pelanggan lama maupun baru: minimal 30% harus masuk dulu. Sebelum itu, PO dropship tidak bisa dikirim ke principal dan uang muka principal tidak bisa dibayar.</dd></dl></li>
+<li><h4><span class="n">4</span> Pesan ke principal <span class="r f">Finance</span></h4><dl>
+<dt>Klik</dt><dd>Pengadaan › Perlu PO Principal, <span class="b">Buat PO</span>, <span class="b">Kirim Email</span>, <span class="b">Bayar Uang Muka 30%</span>, lalu <span class="b">Konfirmasi</span></dd>
+<dt>Aturan</dt><dd><b>Pelanggan baru harus melunasi SO sebelum PO bisa dikonfirmasi.</b> Selama syarat ini belum terpenuhi, tombolnya nonaktif dan halaman PO menunjukkan kekurangannya. Pelanggan lama cukup dengan DP.</dd>
+<dt>Hasil</dt><dd>Konfirmasi menerbitkan surat jalan dropship berstatus <i>Menunggu kiriman principal</i>, dan principal mengirim barang.</dd></dl></li>
+<li><h4><span class="n">5</span> Barang sampai di pelanggan <span class="r o">Operasional</span></h4><dl>
+<dt>Buka</dt><dd>Stok › Surat Jalan, baris yang bertanda dropship</dd>
+<dt>Klik</dt><dd><span class="b">Konfirmasi Diterima Pelanggan</span>: isi No. SJ principal, nama penerima, tanggal, dan bukti terima</dd>
+<dt>Hasil</dt><dd>Stok tidak berubah. PDF “Surat Jalan – Dropship”: lembar 2 ikut bersama barang dari principal.</dd></dl></li>
+<li><h4><span class="n">6</span> Invoice dan pembayaran <span class="r f">Finance</span></h4><dl>
+<dt>Lakukan</dt><dd>Seperti langkah 9–10 Contoh 1. Tagihan principal dibayar seperti langkah 6.</dd></dl></li>
+</ol>
+</div></section>
+
+<section class="band alt" id="c4"><div class="in">
+<div class="grid2">
+<div>
+<h2>Contoh 4: cicilan</h2>
+<p class="lead">Cicilan hanya untuk pelanggan lama. Pelanggan baru tetap harus lunas sebelum barang dikirim.</p>
+<ol class="st">
+<li><h4><span class="n">1</span> Ajukan jadwal <span class="r f">Finance</span></h4><dl>
+<dt>Klik</dt><dd>Buka invoice yang sudah diposting, klik <span class="b">Atur Cicilan</span>: atur termin, tanggal mulai, dan jaraknya; klik <span class="b">Bagi Rata</span>, sesuaikan, lalu <span class="b">Ajukan Jadwal</span></dd>
+<dt>Aturan</dt><dd>2–12 termin, termin terakhir paling lambat 12 bulan setelah tanggal invoice, dan jumlah semua termin sama dengan sisa tagihan</dd></dl></li>
+<li><h4><span class="n">2</span> Setujui <span class="r f">Finance</span></h4><dl>
+<dt>Siapa</dt><dd>Pengguna yang punya hak ubah Penagihan</dd>
+<dt>Klik</dt><dd><span class="b">Setujui Jadwal</span> di tab Cicilan. Setelah disetujui, tahan kirim untuk pelanggan ini juga terbuka.</dd></dl></li>
+<li><h4><span class="n">3</span> Bayar per termin <span class="r f">Finance</span> <span class="new">baru</span></h4><dl>
+<dt>Klik</dt><dd><span class="b">Catat Pembayaran</span>. Nominalnya sebesar termin yang sedang ditagih, dan pembayaran masuk ke termin yang paling lama lebih dulu.</dd>
+<dt>Lainnya</dt><dd><span class="b">Kirim Pengingat</span>, <span class="b">Ubah Cicilan</span> (perlu disetujui lagi), atau <span class="b">Batalkan Jadwal</span>. Umur piutang dihitung per termin. Jurnal tidak berubah.</dd></dl></li>
+</ol>
+</div>
+<div id="telat">
+<h2>Terlambat bayar</h2>
+<p class="lead">Masa tenggang berlaku setelah jatuh tempo. Lewat dari itu, pengiriman baru untuk pelanggan tersebut ditahan.</p>
+<ol class="st">
+<li><h4><span class="n">1</span> Atur masa tenggang <span class="r p">Pimpinan</span></h4><dl>
+<dt>Buka</dt><dd>Master › Pelanggan: Masa tenggang pembayaran (hari), 0–90. Kalau dikosongkan, dipakai bawaan 7 hari.</dd></dl></li>
+<li><h4><span class="n">2</span> Pantau <span class="r f">Finance</span></h4><dl>
+<dt>Layar</dt><dd>Di Penagihan › Invoice, status berubah dari Belum jatuh tempo, ke label kuning “Masa tenggang s.d. …”, lalu label merah “Lewat masa tenggang”. Pakai <span class="b">Kirim Pengingat</span>. Umur piutang tetap dihitung dari tanggal jatuh tempo. Denda hanya berupa teks di invoice.</dd></dl></li>
+<li><h4><span class="n">3</span> Order baru dari pelanggan itu <span class="r s">Sales</span></h4><dl>
+<dt>Layar</dt><dd>Konfirmasi tetap bisa, tetapi muncul peringatan. Di SO tertulis “Tagihan lewat masa tenggang: INV/…”, dan <span class="b">Buat Surat Jalan</span> nonaktif.</dd></dl></li>
+<li><h4><span class="n">4</span> Tetap kirim <span class="r p">Pimpinan</span></h4><dl>
+<dt>Klik</dt><dd><span class="b">Izinkan Kirim</span> di pesan merah dan tulis alasannya. Izin hanya berlaku untuk SO itu. <span class="b">Cabut Izin</span> membatalkannya. Izin kirim tidak menghapus syarat uang muka.</dd></dl></li>
+</ol>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="bayar"><div class="in">
+<h2>Pembayaran pelanggan dan riwayatnya</h2>
+<p class="lead">Dari layar mana pun pembayaran dicatat, semuanya muncul sekali di Penagihan › Pembayaran, baik di tab <i>Semua pembayaran</i> maupun <i>Per sales order</i>.</p>
+<table class="stack">
+<thead><tr><th>Jenis</th><th>Dicatat dari</th><th>Jurnal</th><th>Aturan</th></tr></thead>
+<tbody>
+<tr><td>Uang muka ke-n</td><td>SO: Catat Pembayaran (DP / Lunas)</td><td>Kas/Bank ↔ Uang Muka Pelanggan</td><td>Wajib bukti transfer. Untuk pelanggan baru, wajib tanggal pelunasan sisa.</td></tr>
+<tr><td>Pembayaran invoice</td><td>Invoice: Catat Pembayaran</td><td>Kas/Bank ↔ Piutang Usaha</td><td>Hanya invoice yang sudah diposting dan belum lunas. Nominal paling besar sebesar sisa tagihan.</td></tr>
+<tr><td>Pelunasan / Lunas langsung</td><td>SO, lagi</td><td>Sesuai sasarannya</td><td>Nominalnya harus tepat sebesar sisa. SO yang sudah lunas menolak pembayaran baru.</td></tr>
+<tr><td>Uang muka hangus</td><td>Saat SO dibatalkan</td><td>Uang Muka Pelanggan ↔ Pendapatan Lain-lain</td><td>Uang muka tidak dikembalikan, dan SO itu tidak bisa kembali ke Draf</td></tr>
+<tr><td>Dibatalkan</td><td>Pembayaran: Batalkan Pembayaran</td><td>Jurnal pembalik</td><td>Baris pembayarannya tetap ada dengan status Dibatalkan</td></tr>
+</tbody></table>
+<p class="note">Sisa Rp 0,01–0,50 dianggap lunas dan dibukukan sebagai selisih pembulatan di jurnal pembayaran yang sama. Kalau pembayarannya dibatalkan, pembulatannya ikut dibalik.</p>
+</div></section>
+
+<section class="band alt" id="stok"><div class="in">
+<h2>Stok rendah dan isi ulang <span class="new">baru</span></h2>
+<p class="lead">Stok bebas = stok fisik − stok yang terikat ke SO yang sudah dikonfirmasi. Status di bawah ini sama di halaman Stok Minimum, lonceng, Beranda, dan halaman Stok.</p>
+<table class="stack">
+<thead><tr><th>Status</th><th>Artinya</th><th>Yang dilakukan</th></tr></thead>
+<tbody>
+<tr><td>Aman</td><td>Stok bebas ≥ batas minimum</td><td>–</td></tr>
+<tr><td>Sudah dipesan</td><td>Stok bebas di bawah minimum, tetapi barang dari PO isi ulang yang belum datang sudah menutupinya</td><td>Tunggu PO-nya (ditampilkan di baris itu)</td></tr>
+<tr><td>Perlu dipesan</td><td>Stok bebas ditambah barang yang sedang dipesan masih di bawah minimum</td><td>Finance: <span class="b">Isi Ulang Stok Minimum</span> memesan sampai 2× minimum, satu PO per principal. Barang yang sudah dipesan tidak dipesan ulang.</td></tr>
+<tr><td>Tidak bisa dipesan</td><td>Principal belum ada, harga principal belum berlaku, atau gudangnya bukan gudang principal itu</td><td>Admin/Finance memperbaiki data sesuai alasan yang ditampilkan</td></tr>
+</tbody></table>
+<p class="note">Operasional melihat statusnya, menerima lonceng dan pop-up stok rendah (sekali per sesi), lalu memberi tahu Finance. Yang memesan ke principal adalah Finance.</p>
+</div></section>
+
+<section class="band" id="principal"><div class="in">
+<h2>Uang muka principal, batal, dan nota kredit</h2>
+<p class="lead">Uang yang sudah dibayar ke principal tidak boleh tertinggal di Uang Muka Pembelian tanpa ada PO yang memakainya.</p>
+<table class="stack">
+<thead><tr><th>Situasi</th><th>Peran</th><th>Yang dilakukan</th></tr></thead>
+<tbody>
+<tr><td>Batalkan PO yang sudah dibayar DP</td><td>Finance</td><td>Di Penagihan › Pembayaran, klik <span class="b">Batalkan Pembayaran</span> pada DP-nya dulu, baru <span class="b">Batalkan</span> PO. PO tidak bisa dibatalkan kalau barangnya sudah diterima sebagian.</td></tr>
+<tr><td>Principal tidak akan mengirim sisanya</td><td>Finance</td><td><span class="b">Tutup sisa PO</span>: qty PO menjadi sebesar yang sudah diterima, dan sisanya bisa dipesan ulang. Ditolak kalau DP-nya lebih besar dari nilai PO setelah ditutup.</td></tr>
+<tr><td>Nota kredit dari principal</td><td>Finance</td><td><span class="b">Nota Kredit</span> di PO. Hanya untuk PO terkonfirmasi yang tagihannya sudah diposting dan belum lunas, dan nilainya paling besar sebesar sisa tagihan.</td></tr>
+<tr><td>Barang rusak</td><td>Operasional, Finance</td><td>Sistem tidak punya fitur retur. Barang yang ditolak saat Konfirmasi Diterima kembali ke stok; selebihnya diselesaikan lewat kesepakatan tertulis.</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band alt" id="akun"><div class="in">
+<h2>Pengaman akuntansi dan tutup bulan</h2>
+<div class="grid2">
+<div><h3>Setiap jurnal</h3><p>Debit sama dengan kredit dan nilainya tidak nol. Satu baris tidak boleh berisi debit dan kredit sekaligus. Akun yang sudah diarsipkan tidak bisa dipakai. Baris piutang dan utang wajib punya mitra. Jatuh tempo tidak boleh sebelum tanggal dokumen. Akun kontrol (Piutang, Utang, Uang Muka Pelanggan, Uang Muka Pembelian) hanya berubah lewat dokumen, bukan lewat jurnal manual. Mutasi stok tidak membuat jurnal karena persediaannya periodik.</p>
+<p><b>Saldo minus <span class="new">baru</span>:</b> pembayaran keluar, kas keluar, jurnal manual, atau pembatalan penerimaan yang membuat saldo kas/bank di bawah nol akan memunculkan peringatan “Saldo akan minus”. Uang masuk tidak pernah ditahan.</p></div>
+<div><h3>Koreksi dan kunci periode</h3><p>Dokumen yang sudah diposting tidak bisa diubah atau dihapus. Untuk membatalkannya, pakai <span class="b">Batalkan (jurnal pembalik)</span>, dan ini hanya bisa sekali. Invoice yang sudah punya pembayaran harus dibatalkan pembayarannya dulu. Rekonsiliasi Bank mencocokkan satu baris mutasi dengan satu pembayaran yang nilai dan arahnya sama.</p>
+<p>Untuk menutup bulan: Pengaturan › Format Cetak › Kunci periode. Tanggal kunci tidak boleh di masa depan dan tidak boleh dipasang selama masih ada draf di periode itu. Setelah dikunci, tidak ada jurnal yang bisa dibuat, diposting, dihapus, atau dibalik sampai tanggal tersebut.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="navigasi"><div class="in">
+<div class="grid2">
+<div><h2>Navigasi di setiap dokumen</h2>
+<p><b>Dokumen terkait.</b> Di bawah toolbar SO, PO, invoice, dan surat jalan ada deretan tombol dengan jumlahnya, misalnya 1 PO Principal, 2 Surat Jalan, 2 Invoice. Di SO juga tertulis “Rp … dari Rp … dibayar”.</p>
+<p><b>Kotak Berikutnya.</b> Kotak ini berisi tombol aksi untuk peran yang sedang login: Buat PO Principal, Catat Pembayaran, Izinkan Kirim, Buat Surat Jalan, Buat Invoice, Bayar INV/…. Kalau penggunanya tidak punya hak, hanya teksnya yang tampil.</p>
+<p><b>Status sekilas.</b> Daftar SO punya kolom dan filter Pembayaran: lunas, sebagian, belum dibayar, lewat jatuh tempo.</p></div>
+<div><h2>Dua orang, atau klik ganda</h2>
+<p>Setiap aksi yang mengubah dokumen menunggu aksi lain pada dokumen yang sama selesai dulu, lalu memeriksa ulang. Hasilnya, hanya ada satu pembayaran, invoice, PO, surat jalan, posting, atau pembalikan. Klik kedua mendapat pesan seperti “Invoice sudah lunas” atau “Sales order ini sudah lunas”.</p></div>
+</div>
+</div></section>
+
+<section class="band alt" id="ubah"><div class="in">
+<h2>Kalau ada yang berubah</h2>
+<table class="stack">
+<thead><tr><th>Situasi</th><th>Peran</th><th>Yang dilakukan</th></tr></thead>
+<tbody>
+<tr><td>Batalkan penawaran atau SO</td><td>Sales</td><td>Tombol <b>…</b> lalu Batalkan. Ditolak selama PO principal masih berjalan. Uang muka yang belum terpakai hangus. <span class="b">Kembalikan ke Draf</span> hanya bisa kalau belum ada uang muka.</td></tr>
+<tr><td>Salin penawaran</td><td>Sales</td><td>Tombol <b>…</b> lalu Salin penawaran</td></tr>
+<tr><td>Pesanan campuran gudang + dropship</td><td>Sales</td><td>Pecah menjadi dua penawaran</td></tr>
+<tr><td>Bukti terima menyusul</td><td>Operasional</td><td><span class="b">Lengkapi Bukti Terima</span> di surat jalan, paling lambat 7 hari</td></tr>
+<tr><td>Batalkan pembayaran</td><td>Finance</td><td>Penagihan › Pembayaran, lalu <span class="b">Batalkan Pembayaran</span></td></tr>
+<tr><td>Batalkan invoice atau tagihan yang sudah diposting</td><td>Finance</td><td><span class="b">Batalkan (jurnal pembalik)</span></td></tr>
+<tr><td>Bulan sudah ditutup</td><td>Finance</td><td>Koreksi dibukukan di bulan yang masih terbuka</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" id="pantau"><div class="in">
+<h2>Halaman yang dipantau tiap peran</h2>
+<table class="stack">
+<thead><tr><th>Peran</th><th>Halaman</th><th>Isinya</th></tr></thead>
+<tbody>
+<tr><td>Sales</td><td>Penjualan › Penawaran, Sales Order</td><td>Penawaran yang menunggu jawaban pelanggan, dan progres SO</td></tr>
+<tr><td>Sales</td><td>Penagihan › Pembayaran › Per sales order</td><td>DP, pelunasan, dan bukti per SO. Tanggal pelunasan yang terlambat ditandai merah.</td></tr>
+<tr><td>Finance</td><td>Beranda</td><td>Jadwal cicilan yang perlu disetujui, dan pelanggan baru yang menunggu pelunasan</td></tr>
+<tr><td>Finance</td><td>Penagihan › Menunggu Pembayaran <span class="new">baru</span></td><td>SO yang belum bisa dikirim karena syarat bayar belum terpenuhi, beserta kekurangannya</td></tr>
+<tr><td>Finance</td><td>Pengadaan › Perlu PO Principal, Tagihan Principal</td><td>SO yang butuh PO, dan tagihan principal yang perlu diposting atau dibayar</td></tr>
+<tr><td>Finance</td><td>Penagihan › Siap Ditagih, Invoice</td><td>Barang yang sudah dikirim tapi belum ditagih, dan siapa yang masih berutang</td></tr>
+<tr><td>Finance</td><td>Akuntansi</td><td>Kas, Jurnal, Buku Besar, Neraca Saldo, Rekonsiliasi Bank</td></tr>
+<tr><td>Operasional</td><td>Stok › Penerimaan Barang, Siap Dikirim</td><td>Barang yang ditunggu dari principal, dan SO yang bisa dikirim sekarang</td></tr>
+<tr><td>Operasional</td><td>Stok › Surat Jalan</td><td>Jadwal kirim, Dalam pengiriman, Bukti belum lengkap, pengiriman yang terlambat</td></tr>
+<tr><td>Operasional</td><td>Stok › Stok per Gudang, Stok Minimum, Mutasi</td><td>Stok fisik, terikat, dan bebas; status minimum; semua mutasi</td></tr>
+<tr><td>Pimpinan</td><td>Beranda, Laporan</td><td>Angka seluruh usaha (12 laporan)</td></tr>
+<tr><td>Admin</td><td>Master, Pengaturan</td><td>Pelanggan, produk, pengguna, data perusahaan, aturan</td></tr>
+<tr><td>Semua peran yang bisa melihat stok</td><td>Lonceng di bilah atas</td><td>Stok rendah, aktivitas yang jatuh tempo, bukti terima yang lewat batas</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band" id="batasan"><div class="in">
+<h2>Batasan sistem</h2>
+<p class="lead">Hal-hal berikut memang tidak ditangani sistem, atau baru ditangani sebagian. Kolom terakhir berisi cara menyelesaikannya dengan fitur yang sudah ada.</p>
+<table class="stack">
+<thead><tr><th>Batasan</th><th>Akibatnya</th><th>Cara menangani sekarang</th></tr></thead>
+<tbody>
+<tr><td>Tidak ada retur barang dari pelanggan</td><td>Barang yang sudah diterima pelanggan, lalu dikembalikan, tidak bisa dicatat sebagai retur. Fitur retur pelanggan sudah dihapus pada 28 November dan tabelnya sudah di-drop.</td><td>Kalau barang ditolak saat diantar, catat qty diterima yang lebih kecil di <span class="b">Konfirmasi Diterima</span>; selisihnya kembali ke stok. Selebihnya diselesaikan lewat kesepakatan tertulis.</td></tr>
+<tr><td>Tidak ada retur barang ke principal</td><td>Barang rusak dari principal tidak bisa dikeluarkan dari stok sebagai retur</td><td>Kalau principal memberi potongan, catat lewat <span class="b">Nota Kredit</span> di PO. Nota kredit ini hanya mengurangi tagihan, tidak mengubah stok.</td></tr>
+<tr><td>Barang yang sudah ditagih tidak bisa ditolak</td><td>Penolakan di Konfirmasi Diterima tidak bisa dicatat setelah invoice-nya terbit</td><td>Balik invoice-nya dulu dengan <span class="b">Batalkan (jurnal pembalik)</span>, baru catat penolakannya</td></tr>
+<tr><td>Tidak ada nota kredit sebagian ke pelanggan</td><td>Invoice pelanggan hanya bisa dibalik seluruhnya, dan hanya sekali</td><td>Balik invoice-nya, lalu buat invoice baru dengan nilai yang benar</td></tr>
+<tr><td>Uang muka pelanggan tidak bisa dikembalikan</td><td>Kalau SO dibatalkan, uang muka yang belum terpakai hangus menjadi Pendapatan Lain-lain, dan SO itu tidak bisa dikembalikan ke Draf</td><td>Kalau barisnya perlu diubah, jangan batalkan SO-nya; selesaikan dulu dengan pelanggan. Opsi lain (memindahkan DP ke SO salinan, atau mengembalikan uangnya) masih menunggu keputusan.</td></tr>
+<tr><td>Tidak ada stock opname atau penyesuaian stok</td><td>Selisih stok fisik dengan stok di sistem tidak bisa dikoreksi dari layar. Stok hanya berubah lewat penerimaan barang, surat jalan, dan impor stok awal.</td><td>Belum ada; perlu fitur baru</td></tr>
+<tr><td>Tidak ada mutasi antar gudang</td><td>Stok terikat ke gudang principal-nya. Surat jalan selalu keluar dari gudang tempat stoknya terikat.</td><td>Belum ada; perlu fitur baru</td></tr>
+<tr><td>Persediaan periodik</td><td>Mutasi stok tidak membuat jurnal, dan HPP per penjualan tidak dibukukan. Pembelian langsung dibebankan saat tagihan principal diposting. Laba-rugi bulanan baru akurat setelah ada penyesuaian persediaan akhir periode.</td><td>Buat jurnal penyesuaian persediaan secara manual di akhir periode. Margin di SO dihitung dari pricelist principal yang berlaku.</td></tr>
+<tr><td>Satu SO tidak bisa campur gudang dan dropship</td><td>SO campuran ditolak saat disimpan dan saat dikonfirmasi</td><td>Pecah menjadi dua penawaran. Saat ini masih ada 4 penawaran campuran lama di database utama.</td></tr>
+<tr><td>Baris SO terkunci setelah konfirmasi</td><td>Qty atau produk tidak bisa diubah setelah SO dikonfirmasi</td><td>Batalkan lalu salin penawaran (perhatikan aturan uang muka hangus di atas), atau buat SO tambahan</td></tr>
+<tr><td>Tidak ada denda keterlambatan</td><td>Denda hanya dicetak sebagai teks di invoice dan tidak pernah dihitung atau ditagih. Ini keputusan pemilik.</td><td>Masa tenggang dan tahan kirim yang menjadi pengendalinya</td></tr>
+<tr><td>Tidak ada batas kredit (plafon)</td><td>Sistem tidak menolak SO karena total piutang pelanggan sudah terlalu besar</td><td>Pengendalian lewat uang muka minimal, aturan pelanggan baru lunas, dan masa tenggang</td></tr>
+<tr><td>Hanya Rupiah</td><td>Tidak ada mata uang asing atau kurs</td><td>–</td></tr>
+<tr><td>Tidak ada nomor seri atau lot</td><td>Barang tidak dilacak per nomor seri. Kolom No. seri hanya ada di dokumen BA dan laporan pemeliharaan, dan itu teks biasa.</td><td>Tulis nomor seri di catatan atau di dokumen BA</td></tr>
+<tr><td>Persetujuan cicilan tanpa empat mata</td><td>Pengguna yang mengajukan jadwal cicilan juga bisa menyetujuinya sendiri</td><td>Masih menunggu keputusan pemilik. Untuk sementara, atur lewat pembagian tugas.</td></tr>
+<tr><td>Pelanggan lama tidak bisa melunasi lewat SO setelah DP</td><td>Setelah DP minimal terpenuhi, tombol Catat Pembayaran di SO hilang</td><td>Sisa pembayaran ditagih lewat invoice. Masih menunggu keputusan pemilik.</td></tr>
+<tr><td>Email tanpa kunci Brevo hanya disimulasikan</td><td>Statusnya tertulis terkirim, padahal email tidak benar-benar dikirim</td><td>Isi <code>BREVO_API_KEY</code> di <code>.env</code> untuk produksi</td></tr>
+<tr><td>Batas isian belum diaudit per endpoint</td><td>Beberapa batas bisnis, seperti qty negatif atau diskon di atas 100%, belum diperiksa di setiap endpoint (lihat <code>docs/reports/validation-gaps.md</code>)</td><td>Layar membatasi isian yang umum. API langsung belum sepenuhnya dibatasi.</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="band alt" id="akses"><div class="in">
+<h2>Hak akses bawaan per menu</h2>
+<p class="lead">C = buat, R = baca, U = ubah, D = hapus. Tanda – berarti menunya tidak tampil. Sumber: <code>apps/api/src/shared/menus.ts</code>.</p>
+<div class="scroll">
+<table class="mx">
+<thead><tr><th>Menu</th><th>Pimpinan</th><th>Admin</th><th>Sales</th><th>Operasional</th><th>Finance</th></tr></thead>
+<tbody id="mx"></tbody></table>
+</div>
+<p class="note">Jumlah laporan: Pimpinan dan Admin 12, Finance 7, Sales 5, Operasional 3. Harga pokok dan margin bisa dilihat Pimpinan, Admin, Sales, dan Finance. Operasional hanya melihat harga beli di PO Principal.</p>
+<p class="note"><b>Cara disusun.</b> Langkah dan nama tombol diambil dari order-flow.pdf 28 November, lalu diperbarui dengan membaca kode, README, dan uji otomatis di commit 4feadd5. Langkah-langkah versi ini belum diklik ulang di browser. Angka dan nominal hanya contoh.</p>
+</div></section>
+
+<script>
+{
+const M=[['Pelanggan dan alamat kirim','RU','CRUD','R','R','R'],['Principal dan gudang','R','CRUD','R','R','R'],['Produk, kategori, satuan','R','CRUD','R','R','R'],['Term of payment','CRUD','CRUD','R','R','R'],['Pricelist penjualan','CRUD','CRUD','R','','R'],['Pricelist principal','R','CRUD','R','','CRUD'],['Pengguna dan grup','','CRUD','','',''],['Data perusahaan','R','CRUD','R','R','R'],['Penawaran dan SO','R','CRUD','CRUD','R','R'],['PO dan tagihan principal','R','CRUD','R','R','CRUD'],['Penerimaan dan surat jalan','R','CRUD','R','CRUD','R'],['Stok dan stok minimum','R','CRUD','R','CRUD','R'],['Proforma, invoice, pembayaran','R','CRUD','R','','CRUD'],['Akuntansi','R','CRUD','','','CRUD'],['Email keluar','R','CRUD','R','R','R'],['Pengaturan','R','CRUD','','','R'],['Dokumen (surat, BA)','R','CRUD','CRUD','CRUD','R'],['Laporan','R','CRUD','R','R','R']];
+document.getElementById('mx').innerHTML=M.map(r=>'<tr><td>'+r[0]+'</td>'+r.slice(1).map(p=>'<td class="'+(/[CUD]/.test(p)?'w':'')+'">'+(p||'–')+'</td>').join('')+'</tr>').join('');
+}
+</script>
+</body>
+</html>
