@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alur order MTPP</title>
-<meta name="claude:search" content="Panduan alur order sistem distribusi: empat jalur menurut jenis barang (gudang atau dropship) dan jenis pelanggan (baru atau lama), dengan langkah bernomor dan peran yang mengerjakan setiap langkah. Berisi pohon keputusan, syarat pembayaran sebelum kirim, tugas tiap peran, dan batasan sistem seperti tidak adanya retur barang. Mirip SOP order-to-cash.">
+<meta name="claude:search" content="Panduan alur order sistem distribusi: empat jalur menurut jenis barang (gudang atau dropship) dan jenis pelanggan (baru atau lama), dengan langkah bernomor dan peran yang mengerjakan setiap langkah. Berisi pohon keputusan, screenshot layar aplikasi, syarat pembayaran sebelum kirim, tugas tiap peran, dan batasan sistem seperti tidak adanya retur barang. Mirip SOP order-to-cash.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
 <style>
@@ -48,7 +48,8 @@ td:first-child{font-weight:700}
 .note{font-size:14px;color:var(--mute);margin-top:12px;max-width:80ch}
 code{font-size:13px}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:400;color:var(--mute)}.stack td:empty{display:none}ol.steps>li{grid-template-columns:26px minmax(0,1fr);gap:4px 10px}ol.steps>li .t{grid-column:2}}
-@media print{@page{size:A4;margin:12mm}:root{color-scheme:light}body{font-size:12px}.band{padding:12px 0}.scroll{overflow:visible}svg.tree{min-width:0}.path{break-inside:avoid;border:1px solid var(--line);border-top:6px solid var(--red)}ol.steps>li,tr{break-inside:avoid}h2{break-after:avoid}#jalur,#peran,#batasan{break-before:page}header,.r,.alt,.gate,.path{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media print{@page{size:A4;margin:12mm}:root{color-scheme:light}body{font-size:12px}.band{padding:12px 0}.scroll{overflow:visible}svg.tree{min-width:0}.path{break-inside:avoid;border:1px solid var(--line);border-top:6px solid var(--red)}ol.steps>li,tr,.shots figure{break-inside:avoid}.path{break-inside:auto}h2{break-after:avoid}#jalur,#peran,#batasan{break-before:page}header,.r,.alt,.gate,.path{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;padding:16px 18px 18px;border-top:1px solid var(--line)}.shots figure{margin:0}.shots img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:4px}.shots figcaption{font-size:14px;color:var(--mute);margin-top:6px}.shots figcaption b{color:var(--ink)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -115,7 +116,7 @@ code{font-size:13px}
 
 <section class="band alt" id="jalur"><div class="in">
 <h2>Langkah setiap jalur</h2>
-<p class="lead">Langkah 1 dan 2 sama untuk semua jalur. Kotak <b>Berikutnya</b> di halaman sales order selalu menunjukkan langkah yang sedang ditunggu dan peran yang harus mengerjakannya.</p>
+<p class="lead">Screenshot diambil dari aplikasi dengan data contoh. Langkah 1 dan 2 sama untuk semua jalur. Kotak <b>Berikutnya</b> di halaman sales order selalu menunjukkan langkah yang sedang ditunggu dan peran yang harus mengerjakannya.</p>
 
 <div class="path"><h3>Jalur A · Barang gudang, pelanggan baru</h3><p>Pelanggan baru harus melunasi seluruh nilai SO sebelum barang dikirim.</p>
 <ol class="steps">
@@ -130,6 +131,7 @@ code{font-size:13px}
 </ol>
 <p class="kurang"><b>Kalau stok kurang:</b> sebelum langkah 6, Finance membuat PO ke principal, membayar DP 30% ke principal, lalu mengonfirmasi PO. Operasional menerima barangnya ke gudang. Setelah itu Finance mencatat tagihan principal (otomatis dipotong DP) dan membayar sisanya. PO ini boleh dibuat sebelum pelanggan membayar.</p>
 <div class="end">Setelah SO pertamanya lunas dan semua barang dikonfirmasi diterima, pelanggan otomatis menjadi <b>pelanggan lama</b>.</div>
+<div class="shots"><figure><img src="screenshots/alur/01-penawaran.jpg" alt="Layar penawaran"><figcaption><b>Langkah 1 · Sales.</b> Penawaran berisi pelanggan, PO pelanggan, dan baris produk dengan stok bebas, harga pokok, dan margin. Tombol Konfirmasi mengubahnya menjadi sales order.</figcaption></figure><figure><img src="screenshots/alur/02-so-menunggu-bayar.jpg" alt="Sales order pelanggan baru yang belum lunas"><figcaption><b>Langkah 5 · Finance.</b> Pelanggan baru sudah membayar DP. Kotak kuning menunjukkan sisa yang harus dilunasi, dan kotak Berikutnya menyebut siapa yang harus bertindak.</figcaption></figure><figure><img src="screenshots/alur/03-proforma.jpg" alt="Dialog proforma invoice"><figcaption><b>Langkah 3 · Finance.</b> Dialog Proforma Invoice. DP sudah dibayar, jadi pilihan yang tersisa adalah Pelunasan sisa. Batas bayar paling sedikit 7 hari.</figcaption></figure><figure><img src="screenshots/alur/04-catat-pembayaran.jpg" alt="Dialog catat pembayaran"><figcaption><b>Langkah 4–5 · Finance.</b> Catat Pembayaran (DP / Lunas). Tombol simpan tetap abu-abu sampai bukti transfer dilampirkan.</figcaption></figure><figure><img src="screenshots/alur/05-menunggu-pembayaran.jpg" alt="Daftar menunggu pembayaran"><figcaption><b>Finance.</b> Penagihan › Menunggu Pembayaran berisi semua SO yang tertahan karena syarat bayar, beserta kekurangannya.</figcaption></figure></div>
 </div>
 
 <div class="path"><h3>Jalur B · Barang gudang, pelanggan lama</h3><p>Cukup DP minimal 30%. Sisanya ditagih lewat invoice sesuai term of payment pelanggan.</p>
@@ -143,6 +145,7 @@ code{font-size:13px}
 <li><span class="r F">Finance</span><div class="t"><b>Pembayaran sisa</b><span>Catat pelunasan, atau atur cicilan 2–12 termin (paling lama 12 bulan, harus disetujui dulu).</span></div></li>
 </ol>
 <p class="kurang"><b>Kalau stok kurang:</b> caranya sama seperti di jalur A. <b>Kalau ada tagihan lama yang lewat masa tenggang</b> (bawaan 7 hari setelah jatuh tempo), surat jalan untuk pelanggan ini ditahan sampai tagihannya dibayar, kecuali <span class="r P">Pimpinan</span> memberi Izinkan Kirim untuk SO tersebut.</p>
+<div class="shots"><figure><img src="screenshots/alur/06-siap-dikirim.jpg" alt="Daftar siap dikirim"><figcaption><b>Langkah 4 · Operasional.</b> Stok › Siap Dikirim hanya berisi SO yang syarat bayarnya sudah terpenuhi. Dari sini klik Buat Surat Jalan.</figcaption></figure><figure><img src="screenshots/alur/07-surat-jalan-cetak-dulu.jpg" alt="Surat jalan yang belum dicetak"><figcaption><b>Langkah 4 · Operasional.</b> Kirim (barang keluar) masih abu-abu sampai surat jalan dicetak.</figcaption></figure><figure><img src="screenshots/alur/08-konfirmasi-diterima.jpg" alt="Dialog konfirmasi diterima"><figcaption><b>Langkah 5 · Operasional.</b> Konfirmasi Diterima: isi nama penerima, tanggal, qty diterima, dan bukti terima. Bukti juga boleh menyusul.</figcaption></figure><figure><img src="screenshots/alur/12-invoice.jpg" alt="Invoice yang dibayar sebagian"><figcaption><b>Langkah 6 · Finance.</b> Invoice yang sudah diposting, dengan tombol Catat Pembayaran, Atur Cicilan, dan Kirim Pengingat.</figcaption></figure><figure><img src="screenshots/alur/13-atur-cicilan.jpg" alt="Dialog atur cicilan"><figcaption><b>Langkah 7 · Finance.</b> Atur Cicilan: sisa tagihan dibagi ke beberapa termin, lalu Ajukan Jadwal. Jadwal berlaku setelah disetujui.</figcaption></figure></div>
 </div>
 
 <div class="path"><h3>Jalur C · Barang dropship, pelanggan baru</h3><p>Principal mengirim langsung ke pelanggan, jadi barang tidak pernah masuk gudang MTPP. DP membuka pemesanan ke principal, dan pelunasan membuka pengiriman.</p>
@@ -157,6 +160,7 @@ code{font-size:13px}
 <li><span class="r F">Finance</span><div class="t"><b>Invoice (INV)</b><span>Cetak, lalu Posting. Sisanya Rp 0 karena sudah lunas.</span></div></li>
 <li><span class="r F">Finance</span><div class="t"><b>Tagihan principal (BILL)</b><span>Catat tagihan principal (otomatis dipotong DP principal), lalu bayar sisa 70%.</span></div></li>
 </ol>
+<div class="shots"><figure><img src="screenshots/alur/09-so-dropship.jpg" alt="Sales order dropship dengan kartu alur dropship"><figcaption><b>Sales order dropship.</b> Kartu Alur dropship menunjukkan setiap langkah, siapa yang mengerjakannya, dan dokumennya.</figcaption></figure><figure><img src="screenshots/alur/11-po-dropship.jpg" alt="PO dropship"><figcaption><b>Langkah 4–6 · Finance.</b> PO dropship dengan uang muka 30% ke principal yang sudah terbayar, surat jalan dropship, dan tagihan principal.</figcaption></figure><figure><img src="screenshots/alur/10-surat-jalan-dropship.jpg" alt="Surat jalan dropship yang sudah diterima"><figcaption><b>Langkah 7 · Operasional.</b> Surat jalan dropship berstatus Diterima pelanggan, dengan No. SJ principal dan bukti terima.</figcaption></figure></div>
 </div>
 
 <div class="path"><h3>Jalur D · Barang dropship, pelanggan lama</h3><p>Cukup DP. Sisanya ditagih lewat invoice dan boleh dicicil.</p>
