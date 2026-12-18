@@ -77,6 +77,9 @@ Data contoh dari awal tahun sampai hari ini (semua lunas, stok minimal stok mini
 dibuat di stack uji :8081, lalu disimpan ke ~/Downloads/mtpp-data-<awal>-sd-<akhir>:
     apps/api/scripts/seed/data-setahun.sh
 
+Untuk data 3 bulan terakhir saja (18 Sep sampai 18 Des 2026):
+    START=2026-09-18 END=2026-12-18 apps/api/scripts/seed/data-setahun.sh
+
 Memasangnya sebagai database utama. Cadangkan dulu seperti bagian 7, karena data yang
 ada sekarang DIGANTI. Ganti <folder> dengan folder hasil skrip di atas:
     docker compose stop api

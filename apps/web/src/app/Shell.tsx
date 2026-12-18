@@ -46,7 +46,74 @@ export default function Shell() {
     [loc.pathname],
   );
   const proofRows = proof.data || [];
-  const total = due.length + lowRows.length + proofRows.length;
+  // tugas yang menunggu per peran, dari data transaksi yang sudah ada (sales -> surat jalan -> invoice -> pembayaran)
+  const pw = [loc.pathname];
+  const canShip = can('penjualan') && can('gudang', 'create');
+  const canBill = can('penagihan', 'create');
+  const canBuy = can('pengadaan', 'create');
+  const tReady = useFetch<any[]>(canShip ? '/sales-orders/worklist/ready' : null, undefined, pw);
+  const tOut = useFetch<any[]>(
+    can('gudang', 'write') ? '/transfers' : null,
+    { kind: 'outgoing', state: 'draft,waiting,assigned' },
+    pw,
+  );
+  const tIn = useFetch<any[]>(
+    can('gudang', 'write') ? '/transfers' : null,
+    { kind: 'incoming', state: 'draft,waiting,assigned' },
+    pw,
+  );
+  const tPay = useFetch<any[]>(can('penagihan') ? '/sales-orders/worklist/need-payment' : null, undefined, pw);
+  const tInvSo = useFetch<any[]>(canBill ? '/sales-orders' : null, { state: 'sale,done' }, pw);
+  const tInvDraft = useFetch<any[]>(canBill ? '/invoices' : null, { type: 'invoice', state: 'draft' }, pw);
+  const tInvLate = useFetch<any[]>(can('penagihan') ? '/invoices' : null, { type: 'invoice', overdue: 'true' }, pw);
+  const tNeedPo = useFetch<any[]>(canBuy && can('penjualan') ? '/sales-orders/worklist/need-po' : null, undefined, pw);
+  const tBill = useFetch<any[]>(
+    canBuy ? '/invoices' : null,
+    { type: 'bill', state: 'posted', paymentState: 'not_paid,partial' },
+    pw,
+  );
+  const tasks = [
+    {
+      key: 'ready',
+      n: (tReady.data || []).length,
+      text: 'sales order siap dibuatkan surat jalan',
+      to: '/stok/siap-dikirim',
+    },
+    { key: 'out', n: (tOut.data || []).length, text: 'surat jalan menunggu divalidasi', to: '/stok/surat-jalan' },
+    { key: 'in', n: (tIn.data || []).length, text: 'penerimaan barang menunggu divalidasi', to: '/stok/penerimaan' },
+    {
+      key: 'pay',
+      n: (tPay.data || []).length,
+      text: 'sales order menunggu pembayaran',
+      to: '/penagihan/menunggu-bayar',
+    },
+    {
+      key: 'inv',
+      n: (tInvSo.data || []).filter((r) => r.invoiceStatus === 'to_invoice').length,
+      text: 'sales order siap dibuatkan invoice',
+      to: '/penagihan/siap',
+    },
+    {
+      key: 'draft',
+      n: (tInvDraft.data || []).length,
+      text: 'invoice draf belum diposting',
+      to: '/penagihan?state=draft',
+    },
+    {
+      key: 'late',
+      n: (tInvLate.data || []).filter((r) => r.overdue).length,
+      text: 'invoice pelanggan lewat jatuh tempo',
+      to: '/penagihan?overdue=true',
+    },
+    {
+      key: 'po',
+      n: (tNeedPo.data || []).length,
+      text: 'sales order perlu PO ke principal',
+      to: '/pengadaan/perlu-pesanan',
+    },
+    { key: 'bill', n: (tBill.data || []).length, text: 'tagihan principal belum lunas', to: '/pengadaan/tagihan' },
+  ].filter((t) => t.n > 0);
+  const total = due.length + lowRows.length + proofRows.length + tasks.length;
   // pemberitahuan sekali per sesi login, dan lagi bila jumlah produk stok rendah bertambah
   useEffect(() => {
     // pop-up hanya untuk yang dapat menindaklanjuti (gudang atau pengadaan); peran lain cukup lewat lonceng
@@ -138,6 +205,21 @@ export default function Shell() {
             title="Pemberitahuan"
             content={
               <div style={{ width: 320 }}>
+                {tasks.length > 0 && (
+                  <List
+                    size="small"
+                    header={<b>Perlu ditindaklanjuti</b>}
+                    dataSource={tasks}
+                    renderItem={(t) => (
+                      <List.Item style={{ cursor: 'pointer' }} onClick={() => nav(t.to)}>
+                        <List.Item.Meta
+                          avatar={<Badge count={t.n} color="#90241D" overflowCount={99} />}
+                          title={t.text}
+                        />
+                      </List.Item>
+                    )}
+                  />
+                )}
                 {proofRows.length > 0 && (
                   <List
                     size="small"
@@ -204,7 +286,11 @@ export default function Shell() {
                 {due.length ? (
                   <List
                     size="small"
-                    header={lowRows.length > 0 ? <b>Aktivitas jatuh tempo</b> : undefined}
+                    header={
+                      lowRows.length > 0 || tasks.length > 0 || proofRows.length > 0 ? (
+                        <b>Aktivitas jatuh tempo</b>
+                      ) : undefined
+                    }
                     dataSource={due}
                     renderItem={(a: any) => (
                       <List.Item style={{ cursor: 'pointer' }} onClick={() => nav(linkOf(a.resModel, a.resId))}>
@@ -221,9 +307,8 @@ export default function Shell() {
                   />
                 ) : (
                   !lowRows.length &&
-                  !proofRows.length && (
-                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Tidak ada pemberitahuan" />
-                  )
+                  !proofRows.length &&
+                  !tasks.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Tidak ada pemberitahuan" />
                 )}
               </div>
             }

@@ -34,7 +34,7 @@ import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom
 import type { ShellContext } from '../../app/Shell';
 import { useAuth, useCan } from '../../app/auth';
 import { useFetch, useQueryState } from '../../shared/hooks';
-import { api, idr, nf, openFile, paymentForm, pct, qf, rp, run, rupiahInput, tgl, today } from '../../shared/lib';
+import { api, idr, nf, openFile, paymentForm, qf, rp, run, rupiahInput, tgl, today } from '../../shared/lib';
 import { EmailTag, LABEL, emptyText, PageHead, Pill, RelatedBar, SearchBar, StatusBar } from '../../shared/ui';
 import { GroupSelect, groupCols, groupRows } from '../../shared/ui';
 import Chatter from '../../shared/Chatter';
@@ -311,12 +311,10 @@ export function SalesDetail() {
     setO({ ...o, ...p });
     setDirty(true);
   };
-  const cost = me?.canSeeCost;
   const lines: any[] = o.lines || [];
   const calc = (l: any) => {
     const sub = Number(l.productUomQty || 0) * Number(l.priceUnit || 0) * (1 - Number(l.discount || 0) / 100);
-    const m = sub - Number(l.productUomQty || 0) * Number(l.purchasePrice || 0);
-    return { sub, m, mp: sub ? (m / sub) * 100 : 0 };
+    return { sub };
   };
   const untaxed = lines.reduce((a, l) => a + calc(l).sub, 0);
   const tax = Math.round(
@@ -327,7 +325,6 @@ export function SalesDetail() {
   );
   const hasLines = lines.some((l) => l.productId);
   const sendable = hasLines && untaxed > 0;
-  const margin = lines.reduce((a, l) => a + calc(l).m, 0);
 
   const setLine = (i: number, p: any) => {
     const ls = [...lines];
@@ -1061,6 +1058,8 @@ export function SalesDetail() {
                 style={{ width: '100%' }}
                 format="D MMMM YYYY"
                 value={o.commitmentDate ? dayjs(o.commitmentDate) : null}
+                placeholder="otomatis"
+                disabledDate={(d) => !d.isAfter(dayjs(o.dateOrder || today()), 'day')}
                 onChange={(d) => upd({ commitmentDate: d?.format('YYYY-MM-DD') || null })}
               />
             </Form.Item>
@@ -1098,12 +1097,11 @@ export function SalesDetail() {
                     rowKey={(_: any, i?: number) => String(i)}
                     pagination={false}
                     dataSource={lines}
-                    scroll={{ x: 900 }}
+                    scroll={{ x: 1000 }}
                     columns={[
                       {
                         title: 'Produk',
                         dataIndex: 'name',
-                        width: 300,
                         render: (v, l, i) =>
                           canEdit ? (
                             <Select
@@ -1132,10 +1130,11 @@ export function SalesDetail() {
                         render: (v, l, i) =>
                           canEdit ? (
                             <InputNumber
-                              min={0}
-                              precision={2}
+                              min={1}
+                              precision={0}
+                              step={1}
                               value={v}
-                              onChange={(x) => setQty(i, x)}
+                              onChange={(x) => setQty(i, x == null ? x : Math.round(Number(x)))}
                               style={{ width: 90 }}
                             />
                           ) : (
@@ -1236,43 +1235,31 @@ export function SalesDetail() {
                             `${nf(v, Number(v) % 1 ? 1 : 0)}%`
                           ),
                       },
-                      ...(cost
-                        ? [
-                            {
-                              title: 'Harga pokok (Rp)',
-                              dataIndex: 'purchasePrice',
-                              align: 'right' as const,
-                              render: (v: any, l: any) =>
-                                l.productId && !Number(v) ? (
-                                  <span className="loss">harga pokok belum ada</span>
-                                ) : (
-                                  <span className="cost">{idr(v)}</span>
-                                ),
-                            },
-                            {
-                              title: 'Margin',
-                              key: 'm',
-                              align: 'right' as const,
-                              render: (_: any, l: any) => {
-                                if (l.productId && !Number(l.purchasePrice)) return '-';
-                                const c = calc(l);
-                                return <span className={c.m >= 0 ? 'gain' : 'loss'}>{pct(c.mp)}</span>;
-                              },
-                            },
-                          ]
-                        : []),
                       ...(!editable
                         ? [
                             {
                               title: 'Terkirim',
                               dataIndex: 'qtyDelivered',
+                              width: 100,
                               align: 'right' as const,
                               render: qf,
                             },
-                            { title: 'Tertagih', dataIndex: 'qtyInvoiced', align: 'right' as const, render: qf },
+                            {
+                              title: 'Tertagih',
+                              dataIndex: 'qtyInvoiced',
+                              width: 100,
+                              align: 'right' as const,
+                              render: qf,
+                            },
                           ]
                         : []),
-                      { title: 'Subtotal (Rp)', key: 'sub', align: 'right', render: (_, l) => idr(calc(l).sub) },
+                      {
+                        title: 'Subtotal (Rp)',
+                        key: 'sub',
+                        width: 170,
+                        align: 'right',
+                        render: (_, l) => idr(calc(l).sub),
+                      },
                       ...(canEdit
                         ? [
                             {
@@ -1312,13 +1299,6 @@ export function SalesDetail() {
                     </Button>
                   )}
                   <div className="totals">
-                    {cost && (
-                      <span className="muted">
-                        Margin rata-rata{' '}
-                        <b className={margin >= 0 ? 'gain' : 'loss'}>{pct(untaxed ? (margin / untaxed) * 100 : 0)}</b> (
-                        {rp(margin)})
-                      </span>
-                    )}
                     <span className="muted">DPP {rp(untaxed)}</span>
                     <span className="muted">PPN {rp(editable ? tax : o.amountTax)}</span>
                     <span>
