@@ -2,7 +2,7 @@
 # Data contoh dari awal tahun sampai hari ini, rapi dan tuntas: semua invoice, tagihan principal, SO dan PO selesai
 # dan lunas, semua stok >= stok minimum + 3, stempel waktu mengikuti tanggal transaksinya.
 # Dibuat pada stack uji (-p mtpp-nav, :8081) dengan database baru, lalu disimpan sebagai berkas dump.
-# Database utama (:8080) tidak disentuh; cara memasangnya ada di CARA-MENJALANKAN.txt bagian 7.
+# Database utama (:8080) tidak disentuh; cara memulihkan database ada di README bagian "Cadangan dan pemulihan".
 #
 #   apps/api/scripts/seed/data-setahun.sh                 # 1 Jan tahun ini sampai hari ini
 #   START=2026-01-01 END=2026-12-04 apps/api/scripts/seed/data-setahun.sh

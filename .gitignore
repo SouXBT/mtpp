@@ -7,3 +7,13 @@ storage/
 *.tsbuildinfo
 test-results/
 tests/baseline/expected/
+
+# catatan internal pengembangan, tidak ikut ke GitHub
+CLAUDE.md
+.claude/
+docs/plans/
+docs/specs/
+docs/reports/*
+!docs/reports/lampiran-c-changes.md
+.git-blame-ignore-revs
+docs/guide.html

@@ -5,7 +5,7 @@ Stack: **NestJS 10 (Node.js + TypeScript, Express)** · **React 18 + TypeScript 
 
 > Catatan: akses database memakai **Prisma ORM 7** dengan driver adapter `pg`. Skema ada di `apps/api/prisma/schema/`, migrasi di `apps/api/prisma/migrations/`. CDM dan PDM di Lampiran C buku Revisi 16 digambar dari struktur tabel yang sama.
 
-Panduan langkah demi langkah, termasuk cadangan dan penanganan masalah: [`CARA-MENJALANKAN.txt`](CARA-MENJALANKAN.txt).
+Cara menjalankan ada di bagian [Menjalankan aplikasi](#menjalankan-aplikasi).
 
 ## Alur kerja
 
@@ -29,17 +29,27 @@ Satu sales order bisa menempuh beberapa jalur sekaligus. Keterangan **Berikutnya
 
 PO Principal baru bisa dikonfirmasi setelah uang muka 30% dibayar ke principal (**Bayar Uang Muka 30%** di halaman PO). Pimpinan dapat mengecualikan satu PO lewat **Konfirmasi tanpa Uang Muka** dengan alasan. Uang muka otomatis memotong tagihan principal saat diposting. Persennya diatur di Pengaturan → Syarat pesanan & pembayaran (0 = tidak wajib). Penerimaan barang bisa divalidasi dari Stok → Penerimaan Barang atau langsung dengan **Terima Barang** di halaman PO.
 
-## Menjalankan dengan Docker (cara paling mudah)
+## Menjalankan aplikasi
+
+### 1. Yang perlu dipasang
+
+- **Docker** dengan Docker Compose. Di Mac boleh Docker Desktop, atau Colima (`brew install colima docker docker-compose`).
+- **Git**, untuk mengambil kode.
+- **Node.js 22+**, hanya untuk skrip data contoh dan pengujian (aplikasinya sendiri berjalan di dalam Docker).
+
+### 2. Pertama kali
 
 ```bash
-cp .env.example .env            # ganti password dan rahasia
-docker compose up -d --build    # db + api + web
-# buka http://localhost:8080
+git clone https://github.com/SouXBT/mtpp.git
+cd mtpp                          # nama folder harus "mtpp": nama volume data diambil dari nama folder
+colima start                     # hanya bila memakai Colima; lewati bila Docker Desktop sudah menyala
+cp .env.example .env             # lalu ganti DB_PASSWORD, JWT_SECRET, dan WEBHOOK_TOKEN
+docker compose up -d --build     # pertama kali butuh beberapa menit
 ```
 
-Saat pertama kali menyala, backend menjalankan migrasi database lalu mengisi data awal (grup, hak akses, bagan akun, jurnal) beserta data contoh dasar (3 principal + gudang, 8 produk, 4 pelanggan, stok awal). Set `SEED_DEMO=false` untuk database kosong.
+Buka **http://localhost:8080** dan masuk dengan salah satu akun contoh di bawah. Saat pertama menyala, backend menerapkan migrasi database lalu mengisi data awal (grup, hak akses, bagan akun, jurnal) beserta data contoh dasar (3 principal + gudang, 8 produk, 4 pelanggan, stok awal). Isi `SEED_DEMO=false` di `.env` untuk database tanpa data contoh.
 
-Data disimpan di Docker volume `mtpp_dbdata` (database) dan `mtpp_storage` (lampiran), bukan di folder proyek.
+`DB_PASSWORD` dipakai saat database pertama kali dibuat. Bila diganti sesudahnya, backend tidak bisa masuk ke database lama.
 
 | Akun contoh | Grup |
 | --- | --- |
@@ -49,9 +59,54 @@ Data disimpan di Docker volume `mtpp_dbdata` (database) dan `mtpp_storage` (lamp
 | operasional@mtpp.co.id | Operasional |
 | finance@mtpp.co.id | Finance |
 
-Kata sandi semua akun contoh: `mtpp12345` (ganti setelah login lewat menu Profil).
+Kata sandi semua akun contoh: `mtpp12345`. Ganti lewat menu **Profil** sebelum dipakai sungguhan.
+
+### 3. Sehari-hari
+
+| Keperluan | Perintah |
+| --- | --- |
+| Menyalakan (setelah komputer dinyalakan ulang) | `colima start` (bila Colima), lalu `docker compose up -d` |
+| Melihat keadaan | `docker compose ps` |
+| Menghentikan (data tetap aman) | `docker compose stop` |
+| Melihat error backend | `docker compose logs --tail=50 api` |
+| Memperbarui setelah `git pull` | cadangkan dulu (bagian 4), lalu `docker compose up -d --build` |
+
+Perubahan struktur database diterapkan otomatis saat backend menyala. Bila migrasi gagal, backend tidak menyala; lihat `docker compose logs api`.
+
+### 4. Cadangan dan pemulihan
+
+Data disimpan di Docker volume `mtpp_dbdata` (database) dan `mtpp_storage` (lampiran), bukan di folder proyek, jadi menyalin folder proyek tidak ikut menyalin datanya.
+
+```bash
+# cadangkan database
+docker compose exec -T db pg_dump -U mtpp mtpp > ~/mtpp-cadangan.sql
+
+# pulihkan (MENGHAPUS data yang ada sekarang)
+docker compose stop api web
+docker compose exec -T db psql -U mtpp -d postgres -c "DROP DATABASE mtpp WITH (FORCE);" -c "CREATE DATABASE mtpp;"
+docker compose exec -T db psql -U mtpp -d mtpp < ~/mtpp-cadangan.sql
+docker compose start api web
+```
+
+Lampiran (volume `mtpp_storage`) tidak ikut dalam cadangan ini. Pemulihan dari cadangan harian di server: [`docs/restore.md`](docs/restore.md).
+
+**Jangan dijalankan kecuali yakin:** `docker compose down -v` menghapus seluruh database dan lampiran, `colima delete` menghapus VM Docker beserta semua datanya. `docker compose down` tanpa `-v` aman.
+
+### 5. Bila ada masalah
+
+| Gejala | Penyelesaian |
+| --- | --- |
+| `Cannot connect to the Docker daemon` | Docker belum menyala: `colima start` atau buka Docker Desktop |
+| http://localhost:8080 tidak terbuka | `docker compose ps`; bila belum jalan, `docker compose up -d` |
+| Port 8080 sudah dipakai | cari programnya dengan `lsof -iTCP:8080 -sTCP:LISTEN`, atau ganti `8080` di bagian `ports` pada `docker-compose.yml` |
+| Halaman terbuka tetapi login gagal | backend mungkin masih menyala; tunggu sebentar lalu cek `docker compose logs --tail=50 api` |
+| Tampilan masih versi lama | muat ulang tanpa cache: Cmd + Shift + R (Mac) atau Ctrl + Shift + R |
 
 ### Data contoh katalog MTPP
+
+```bash
+API=http://localhost:8080/api node apps/api/scripts/seed/mock-data.mjs
+```
 
 Mengisi 49 produk dari katalog website MTPP beserta principal, harga principal, pelanggan, stok awal, dan stok minimum per gudang. Harga dan stoknya bukan data sungguhan. Produk dan principal contoh dasar diarsipkan. Tanpa `KATALOG_SAJA=1` skrip juga membuat beberapa transaksi contoh bertanggal hari ini. Skrip menolak berjalan dua kali pada database yang sama.
 
@@ -70,6 +125,21 @@ Persediaan memakai metode periodik, jadi pembelian langsung menjadi beban: pada 
 ```bash
 API=http://localhost:8081/api KATALOG_SAJA=1 node apps/api/scripts/seed/mock-data.mjs
 API=http://localhost:8081/api node apps/api/scripts/seed/mock-6-bulan.mjs   # DAYS=180 bawaan, END=tanggal akhir
+```
+
+### Data contoh dari awal tahun sampai hari ini
+
+`apps/api/scripts/seed/data-setahun.sh` membangun data contoh (semua lunas, stok minimal stok minimum + 3) di stack uji port 8081, lalu menyimpannya ke `~/Downloads/mtpp-data-<awal>-sd-<akhir>`. Rentang lain: `START=2026-09-18 END=2026-12-18 apps/api/scripts/seed/data-setahun.sh`.
+
+Memasangnya sebagai database utama (cadangkan dulu, data yang ada DIGANTI; `<folder>` = folder hasil skrip):
+
+```bash
+docker compose stop api
+docker compose exec -T db psql -U mtpp -d postgres -c "DROP DATABASE mtpp WITH (FORCE);" -c "CREATE DATABASE mtpp;"
+docker compose exec -T db pg_restore -U mtpp -d mtpp --no-owner < <folder>/mtpp.dump
+docker run --rm -v mtpp-nav_storage:/src:ro -v mtpp_storage:/dst -v <folder>/lampiran.txt:/f.txt:ro \
+  alpine sh -c 'while read f; do cp -p "/src/$f" "/dst/$f"; done < /f.txt'
+docker compose start api
 ```
 
 ## Pengujian
@@ -157,7 +227,7 @@ apps/web        frontend React (warna website MTPP: merah #90241D, kuning, putih
   src/features    satu folder per bagian: home, sales, purchasing, billing, stock, accounting, master, settings, reports, documents
   src/shared      komponen dan fungsi bersama: ui, Crud, Chart, Chatter, hooks, lib
 infra           nginx/ (HTTPS di VM), backup/ (harian ke Cloud Storage), compose/ (test, production)
-docs            restore.md (prosedur pemulihan), specs, plans, reports, screenshots
+docs            restore.md (prosedur pemulihan), alur order (HTML/PDF), sitemap, screenshots, video alur
 tests           flows/ (uji alur API), e2e/ (uji browser), baseline/ (rekaman pembanding)
 ```
 
