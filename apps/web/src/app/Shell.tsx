@@ -4,9 +4,19 @@ import { BellOutlined, DownOutlined, LogoutOutlined, UserOutlined, WarningFilled
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useCan } from './auth';
 import { Module, activeItem, activeModule, moduleEntry, visibleModules } from './nav';
-import { initials, tgl } from '../shared/lib';
+import { initials, rp, tgl } from '../shared/lib';
 import { useFetch } from '../shared/hooks';
 import { minStatusText, useMinStatus } from '../features/purchasing/Replenish';
+
+interface Task {
+  key: string;
+  rows: any[];
+  text: string;
+  to: string;
+  href: (r: any) => string;
+  sub: (r: any) => string;
+  bad?: boolean;
+}
 
 export interface ShellContext {
   setNavHint(h: string | null): void;
@@ -72,47 +82,93 @@ export default function Shell() {
     { type: 'bill', state: 'posted', paymentState: 'not_paid,partial' },
     pw,
   );
-  const tasks = [
+  // setiap tugas membawa dokumennya supaya lonceng bisa menampilkan rincian (nomor, mitra, nominal, tanggal)
+  const so = (r: any) => `/penjualan/${r.id}`;
+  const dok = (r: any) => `/stok/dok/${r.id}`;
+  const inv = (r: any) => `/penagihan/${r.id}`;
+  const transferSub = (r: any) =>
+    `${r.partner || '-'}${r.origin ? ` · ${r.origin}` : ''} · jadwal ${tgl(r.scheduledDate)}`;
+  const rawTasks: Task[] = [
     {
       key: 'ready',
-      n: (tReady.data || []).length,
+      rows: tReady.data || [],
       text: 'sales order siap dibuatkan surat jalan',
       to: '/stok/siap-dikirim',
+      href: so,
+      sub: (r) => `${r.partner} · ${rp(r.amountTotal)}${r.indenItems ? ` · ${r.indenItems} barang inden` : ''}`,
     },
-    { key: 'out', n: (tOut.data || []).length, text: 'surat jalan menunggu divalidasi', to: '/stok/surat-jalan' },
-    { key: 'in', n: (tIn.data || []).length, text: 'penerimaan barang menunggu divalidasi', to: '/stok/penerimaan' },
+    {
+      key: 'out',
+      rows: tOut.data || [],
+      text: 'surat jalan menunggu divalidasi',
+      to: '/stok/surat-jalan',
+      href: dok,
+      sub: transferSub,
+    },
+    {
+      key: 'in',
+      rows: tIn.data || [],
+      text: 'penerimaan barang menunggu divalidasi',
+      to: '/stok/penerimaan',
+      href: dok,
+      sub: transferSub,
+    },
     {
       key: 'pay',
-      n: (tPay.data || []).length,
+      rows: tPay.data || [],
       text: 'sales order menunggu pembayaran',
       to: '/penagihan/menunggu-bayar',
+      href: so,
+      sub: (r) => {
+        const p = r.payment || {};
+        const left = Math.max(0, Number(p.total ?? r.amountTotal) - Number(p.amount || 0));
+        return `${r.partner} · perlu ${r.need === 'dp' ? 'DP' : 'lunas'} · sisa ${rp(left)}`;
+      },
     },
     {
       key: 'inv',
-      n: (tInvSo.data || []).filter((r) => r.invoiceStatus === 'to_invoice').length,
+      rows: (tInvSo.data || []).filter((r) => r.invoiceStatus === 'to_invoice'),
       text: 'sales order siap dibuatkan invoice',
       to: '/penagihan/siap',
+      href: so,
+      sub: (r) => `${r.partner} · ${rp(r.amountTotal)}`,
     },
     {
       key: 'draft',
-      n: (tInvDraft.data || []).length,
+      rows: tInvDraft.data || [],
       text: 'invoice draf belum diposting',
       to: '/penagihan?state=draft',
+      href: inv,
+      sub: (r) => `${r.partner} · ${rp(r.amountTotal)}${r.invoiceOrigin ? ` · ${r.invoiceOrigin}` : ''}`,
     },
     {
       key: 'late',
-      n: (tInvLate.data || []).filter((r) => r.overdue).length,
+      rows: (tInvLate.data || []).filter((r) => r.overdue),
       text: 'invoice pelanggan lewat jatuh tempo',
       to: '/penagihan?overdue=true',
+      href: inv,
+      sub: (r) => `${r.partner} · sisa ${rp(r.amountResidual)} · jatuh tempo ${tgl(r.invoiceDateDue)}`,
+      bad: true,
     },
     {
       key: 'po',
-      n: (tNeedPo.data || []).length,
+      rows: tNeedPo.data || [],
       text: 'sales order perlu PO ke principal',
       to: '/pengadaan/perlu-pesanan',
+      href: so,
+      sub: (r) =>
+        `${r.partner} · kurang ${(r.lines || []).map((x: any) => `${x.name} ${x.shortage}`).join(', ') || `${r.items} produk`}`,
     },
-    { key: 'bill', n: (tBill.data || []).length, text: 'tagihan principal belum lunas', to: '/pengadaan/tagihan' },
-  ].filter((t) => t.n > 0);
+    {
+      key: 'bill',
+      rows: tBill.data || [],
+      text: 'tagihan principal belum lunas',
+      to: '/pengadaan/tagihan',
+      href: (r) => `/pengadaan/tagihan/${r.id}`,
+      sub: (r) => `${r.partner} · sisa ${rp(r.amountResidual)} · jatuh tempo ${tgl(r.invoiceDateDue)}`,
+    },
+  ];
+  const tasks = rawTasks.map((t) => ({ ...t, n: t.rows.length })).filter((t) => t.n > 0);
   const total = due.length + lowRows.length + proofRows.length + tasks.length;
   // pemberitahuan sekali per sesi login, dan lagi bila jumlah produk stok rendah bertambah
   useEffect(() => {
@@ -204,22 +260,29 @@ export default function Shell() {
             trigger="click"
             title="Pemberitahuan"
             content={
-              <div style={{ width: 320 }}>
-                {tasks.length > 0 && (
+              <div style={{ width: 380, maxHeight: '70vh', overflowY: 'auto' }}>
+                {tasks.map((t) => (
                   <List
+                    key={t.key}
                     size="small"
-                    header={<b>Perlu ditindaklanjuti</b>}
-                    dataSource={tasks}
-                    renderItem={(t) => (
-                      <List.Item style={{ cursor: 'pointer' }} onClick={() => nav(t.to)}>
+                    header={
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Badge count={t.n} color="#90241D" overflowCount={99} />
+                        <b>{t.text}</b>
+                      </span>
+                    }
+                    dataSource={t.rows.slice(0, 3)}
+                    footer={<Link to={t.to}>{t.n > 3 ? `Lihat semua ${t.n} dokumen` : 'Buka daftar'}</Link>}
+                    renderItem={(r: any) => (
+                      <List.Item style={{ cursor: 'pointer' }} onClick={() => nav(t.href(r))}>
                         <List.Item.Meta
-                          avatar={<Badge count={t.n} color="#90241D" overflowCount={99} />}
-                          title={t.text}
+                          title={r.name}
+                          description={<span className={t.bad ? 'loss' : ''}>{t.sub(r)}</span>}
                         />
                       </List.Item>
                     )}
                   />
-                )}
+                ))}
                 {proofRows.length > 0 && (
                   <List
                     size="small"

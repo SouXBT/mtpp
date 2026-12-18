@@ -79,6 +79,9 @@ function InstallmentModal({ e, onClose }: { e: any; onClose: (ok?: boolean) => v
     old ? old.map((x: any) => ({ dateDue: x.dateDue, amount: Number(x.amount) })) : split(3, first, 30),
   );
   const [note, setNote] = useState(e.installments?.note || '');
+  // parameter yang terakhir dipakai membagi; bila termin/mulai/setiap diubah, tombol Bagi Rata menyala sebagai pengingat
+  const [applied, setApplied] = useState({ n, first, every });
+  const stale = applied.n !== n || applied.first !== first || applied.every !== every;
   const sum = Math.round(rows.reduce((a, x) => a + Number(x.amount || 0), 0) * 100) / 100;
   const diff = Math.round((residual - sum) * 100) / 100;
   return (
@@ -128,7 +131,18 @@ function InstallmentModal({ e, onClose }: { e: any; onClose: (ok?: boolean) => v
           />{' '}
           hari
         </span>
-        <Button onClick={() => setRows(split(n, first, every))}>Bagi Rata</Button>
+        <Button
+          type={stale ? 'primary' : 'default'}
+          className={stale ? 'pulse' : undefined}
+          title={stale ? 'Termin, tanggal mulai, atau jarak hari berubah: klik untuk membagi ulang' : undefined}
+          onClick={() => {
+            setRows(split(n, first, every));
+            setApplied({ n, first, every });
+          }}
+        >
+          Bagi Rata
+        </Button>
+        {stale && <span className="muted">Klik Bagi Rata untuk menerapkan perubahan</span>}
       </div>
       <Table<any>
         size="small"

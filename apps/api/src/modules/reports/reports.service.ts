@@ -5,7 +5,7 @@ import { REPORTS_BY_GROUP } from '../../shared/menus';
 import { daysBetween, fail, round2, rupiah, tglIndo, today } from '../../shared/util';
 import { StockService } from '../stock/stock.service';
 import { Prisma } from '@prisma/client';
-import { Col, REPORT_TITLES } from './reports.helpers';
+import { Col, REPORT_TITLES, sortRows } from './reports.helpers';
 import { DUE_STATE, dueState, receivableSlices } from '../../shared/collection';
 
 const sql = Prisma.sql;
@@ -105,6 +105,12 @@ export class ReportsService {
     };
     for (const row of r.rows) row.link = L[key]?.(row) ?? null;
     for (const row of r.rows) if (row.invoices) delete row.invoices;
+    // urutan pilihan pengguna (kolom + naik/turun), ikut ke ekspor spreadsheet dan PDF
+    const col = r.columns.find((c) => c.key === q.sort);
+    if (col) {
+      r.rows = sortRows(r.rows, r.columns, q.sort, q.dir);
+      r.filters.push(`Urut ${col.title} ${q.dir === 'desc' ? 'menurun' : 'menaik'}`);
+    }
     return r;
   }
 

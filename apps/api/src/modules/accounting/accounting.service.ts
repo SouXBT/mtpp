@@ -7,6 +7,7 @@ import { daysBetween, fail, must, round2, today } from '../../shared/util';
 import { JournalService } from './journal.service';
 import { SettingsService } from '../../shared/settings.service';
 import { lockRow } from '../../shared/lock';
+import { splitInstallments, Termin } from './ledger-split';
 import { Prisma } from '@prisma/client';
 
 const sql = Prisma.sql;
@@ -282,6 +283,7 @@ export class AccountingService {
       where: q.accountId ? { id: +q.accountId } : undefined,
       orderBy: { code: 'asc' },
     });
+    const m = await this.settings.get('accounts');
     const out = [];
     for (const a of accs) {
       const [op]: any[] = await this.db.$queryRaw(
@@ -307,8 +309,22 @@ export class AccountingService {
         moveId: l.move.id,
       }));
       if (!q.accountId && !lines.length && !Number(op.b)) continue;
+      // akun piutang: invoice dengan jadwal cicilan disetujui ditampilkan satu baris per termin
+      let shown = lines;
+      if (a.code === m.receivable && lines.length) {
+        const ids = [...new Set(lines.filter((l) => Number(l.debit) > 0).map((l) => l.moveId))];
+        const inst = ids.length
+          ? await this.db.invoiceInstallments.findMany({
+              where: { invoiceId: { in: ids }, state: 'approved' },
+              orderBy: [{ invoiceId: 'asc' }, { sequence: 'asc' }],
+            })
+          : [];
+        const plans = new Map<number, Termin[]>();
+        for (const t of inst) plans.set(t.invoiceId, [...(plans.get(t.invoiceId) || []), t as any]);
+        shown = splitInstallments(lines, plans);
+      }
       let run = Number(op.b);
-      const ls = lines.map((l) => {
+      const ls = shown.map((l) => {
         run = round2(run + Number(l.debit) - Number(l.credit));
         return { ...l, balance: run };
       });

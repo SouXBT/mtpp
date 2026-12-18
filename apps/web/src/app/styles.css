@@ -105,3 +105,17 @@ a { color: var(--primary); text-decoration: none; }
 /* Buku Besar: angka rata kanan dengan lebar digit seragam, baris saldo awal dan akhir tebal */
 .ledger .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ledger .ledger-total > td { background: var(--soft, #faf5f4) !important; font-weight: 600; }
+
+/* tombol yang perlu diklik ulang setelah parameter berubah (mis. Bagi Rata cicilan) */
+.ant-btn.pulse {
+  animation: btn-pulse 1.4s ease-in-out infinite;
+}
+@keyframes btn-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(144, 36, 29, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(144, 36, 29, 0);
+  }
+}

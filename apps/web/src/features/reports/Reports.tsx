@@ -26,6 +26,20 @@ const SNAPSHOT = ['stok_gudang', 'umur_piutang', 'pesanan_belum_diterima'];
 const GROUPABLE = ['penjualan_periode', 'kas', 'pengiriman', 'margin'];
 const CHART_KINDS: Record<string, string> = { bar: 'Batang', line: 'Garis', pie: 'Pie', stacked: 'Bertumpuk' };
 
+// label urutan menurut jenis kolom: tanggal terlama/terbaru, angka terkecil/terbesar, teks A-Z
+const sortLabels = (type?: string) => {
+  const [a, d] =
+    type === 'date'
+      ? ['Terlama dulu', 'Terbaru dulu']
+      : ['money', 'qty', 'pct'].includes(type || '')
+        ? ['Terkecil dulu', 'Terbesar dulu']
+        : ['A → Z', 'Z → A'];
+  return [
+    { value: 'asc', label: `Naik · ${a}` },
+    { value: 'desc', label: `Turun · ${d}` },
+  ];
+};
+
 export function ReportsHome() {
   const list = useFetch<any[]>('/reports');
   const nav = useNavigate();
@@ -96,9 +110,9 @@ export function ReportView() {
     dataIndex: c.key,
     align: ['money', 'qty', 'pct'].includes(c.type) ? 'right' : undefined,
     render: fmt(c),
-    sorter: ['money', 'qty', 'pct'].includes(c.type)
-      ? (a: any, b: any) => Number(a[c.key] || 0) - Number(b[c.key] || 0)
-      : undefined,
+    // urutan dikerjakan server (ikut ke ekspor); klik judul kolom mengubah pilihan Urutkan di atas
+    sorter: true,
+    sortOrder: qs.sort === c.key ? (qs.dir === 'desc' ? 'descend' : 'ascend') : null,
   }));
   return (
     <>
@@ -230,6 +244,25 @@ export function ReportView() {
             options={wh.data.map((s) => ({ value: s.id, label: s.name }))}
           />
         )}
+        {r?.columns?.length > 0 && (
+          <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+            <span className="muted">Urutkan</span>
+            <Select
+              allowClear
+              placeholder="Urutan bawaan"
+              style={{ width: 190 }}
+              value={qs.sort || undefined}
+              onChange={(v) => set({ sort: v || undefined, dir: v ? qs.dir || 'asc' : undefined })}
+              options={r.columns.map((c: any) => ({ value: c.key, label: c.title }))}
+            />
+            <Segmented
+              disabled={!qs.sort}
+              value={qs.dir === 'desc' ? 'desc' : 'asc'}
+              onChange={(v) => set({ dir: String(v) })}
+              options={sortLabels(r.columns.find((c: any) => c.key === qs.sort)?.type)}
+            />
+          </span>
+        )}
         {key === 'umur_piutang' && (
           <span>
             <Switch checked={qs.detail === 'true'} onChange={(v) => set({ detail: v ? 'true' : undefined })} />{' '}
@@ -273,6 +306,14 @@ export function ReportView() {
           dataSource={r?.rows || []}
           columns={cols}
           onRow={(row) => ({ onClick: () => row.link && nav(row.link), className: 'row-link' })}
+          onChange={(_p, _f, sorter: any) => {
+            if (Array.isArray(sorter)) return;
+            set(
+              sorter.order
+                ? { sort: String(sorter.field), dir: sorter.order === 'descend' ? 'desc' : 'asc' }
+                : { sort: undefined, dir: undefined },
+            );
+          }}
           pagination={{ pageSize: 50, hideOnSinglePage: true }}
           scroll={{ x: 800 }}
           summary={() =>
