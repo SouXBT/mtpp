@@ -105,7 +105,7 @@ Lampiran (volume `mtpp_storage`) tidak ikut dalam cadangan ini. Pemulihan dari c
 ### Data contoh katalog MTPP
 
 ```bash
-API=http://localhost:8080/api node apps/api/scripts/seed/mock-data.mjs
+API=http://localhost:8080/api KATALOG_SAJA=1 node apps/api/scripts/seed/mock-data.mjs
 ```
 
 Mengisi 49 produk dari katalog website MTPP beserta principal, harga principal, pelanggan, stok awal, dan stok minimum per gudang. Harga dan stoknya bukan data sungguhan. Produk dan principal contoh dasar diarsipkan. Tanpa `KATALOG_SAJA=1` skrip juga membuat beberapa transaksi contoh bertanggal hari ini. Skrip menolak berjalan dua kali pada database yang sama.
